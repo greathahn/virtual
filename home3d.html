@@ -85,6 +85,8 @@ body.walk #selbar{top:calc(max(14px,env(safe-area-inset-top)) + 96px)}
 .btn:disabled{opacity:.5}
 .note{margin:0;font-size:13px;color:var(--sub)}
 .note:empty{display:none}
+.note a{color:inherit;font-weight:600}
+.card .card{padding:0;background:none}
 .lbl{margin:2px 0 -4px;font-size:13px;color:var(--sub)}
 .items{display:grid;gap:8px}
 .item{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px;border-radius:12px;background:var(--card)}
@@ -99,6 +101,7 @@ body.walk #selbar{top:calc(max(14px,env(safe-area-inset-top)) + 96px)}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{height:36px;padding:0 12px;border-radius:999px;background:var(--card2);font-size:14px;font-weight:500}
 .chip[aria-pressed=true]{background:var(--on);color:var(--onInk)}
+.chip.ghost{background:none;box-shadow:inset 0 0 0 1px var(--line)}
 #flash{position:fixed;inset:0;z-index:40;background:#fff;opacity:0;pointer-events:none}
 #load{position:fixed;inset:0;display:grid;place-items:center;font-weight:600;color:var(--sub);pointer-events:none;text-align:center;padding:24px}
 [hidden]{display:none!important}
@@ -153,8 +156,13 @@ body.walk #selbar{top:calc(max(14px,env(safe-area-inset-top)) + 96px)}
   <p id="pInfo" class="note"></p>
   <p class="lbl">Mood</p><div id="pStyles" class="chips"></div>
   <p class="lbl">Model</p><div id="pModels" class="chips"></div>
-  <div id="pKeyRow" class="row" hidden><input id="pKey" type="password" placeholder="Gemini API key" autocomplete="off"><button id="pKeySave" class="btn alt">Save</button></div>
   <p id="pMsg" class="note"></p>
+  <div id="aiSetup" class="card" hidden>
+    <input id="sKey" type="password" placeholder="OpenAI API key" autocomplete="off">
+    <input id="sRelay" type="url" placeholder="Relay URL (https://….workers.dev)" autocomplete="off">
+    <p class="note">Both stay on this device. OpenAI doesn’t take calls from web pages, so requests pass through your own free relay on Cloudflare Workers. <a href="https://greathahn.github.io/virtual/home3d-relay.js" target="_blank" rel="noopener">Relay code and steps</a></p>
+    <div class="row"><button id="sSave" class="btn">Save</button><button id="sClose" class="btn alt">Close</button></div>
+  </div>
   <div class="row"><button id="pGen" class="btn">Generate photo</button><button id="pFlip" class="btn alt" hidden>Layout</button><button id="pSave" class="btn alt" hidden>Save</button></div>
 </section>
 <div id="flash"></div>
@@ -1031,42 +1039,76 @@ async function fromShopify(url) {                          // most shops: /produ
   const r = await fetch(`${u.origin}/products/${m[1]}.js`);
   if (!r.ok) return null;
   const j = await r.json();
-  const dims = parseDims(String(j.description || '').replace(/<[^>]*>/g, ' ')) || parseDims(j.title || '');
+  const desc = String(j.description || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  const dims = parseDims(desc) || parseDims(j.title || '');
   let img = j.featured_image || (j.images && j.images[0]) || '';
   if (img.startsWith('//')) img = `https:${img}`;
-  return { name: [j.vendor, String(j.title || '').split('[')[0].trim()].filter(Boolean).join(' '), img, colorName: (j.variants && j.variants[0] && j.variants[0].option1) || '', from: dims ? 'shop' : '', ...(dims || {}) };
+  const opts = (j.options || []).map(o => `${o.name || 'Option'}: ${(o.values || []).join(', ')}`).join('; ');
+  return { name: [j.vendor, String(j.title || '').split('[')[0].trim()].filter(Boolean).join(' '), img, colorName: (j.variants && j.variants[0] && j.variants[0].option1) || '', from: dims ? 'shop' : '', ...(dims || {}),
+    text: [`Brand: ${j.vendor || ''}`, `Title: ${j.title || ''}`, opts && `Options: ${opts}`, desc && `Description: ${desc}`].filter(Boolean).join('\n') };
 }
-const API = 'https://generativelanguage.googleapis.com', TEXT_MODEL = 'gemini-3.5-flash';
-async function gemini(path, key, body, ms = 120000) {
-  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), ms);
+
+/* OpenAI: the page can't call it directly (no CORS), so calls go through the user's own relay (home3d-relay.js) when one is set */
+const OPENAI = 'https://api.openai.com', TEXT_MODEL = 'gpt-6-luna';
+const getKey = () => { try { return (ST && ST.getItem('home3d.okey')) || ''; } catch (_) { return ''; } };
+const getRelay = () => { try { return (ST && ST.getItem('home3d.relay')) || ''; } catch (_) { return ''; } };
+async function openai(path, key, body, ms = 120000) {
+  const relay = getRelay(), ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), ms);
   try {
-    const r = await fetch(`${API}/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body), signal: ctl.signal });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error((j.error && j.error.message) || `HTTP ${r.status}`);
+    const r = await fetch(`${relay || OPENAI}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify(body), signal: ctl.signal });
+    const txt = await r.text(); let j = {};
+    try { j = JSON.parse(txt); } catch (_) {}
+    if (!r.ok) throw new Error((j.error && j.error.message) || (r.status === 401 ? 'the API key was rejected' : txt.trim().slice(0, 160) || `HTTP ${r.status}`));
     return j;
-  } catch (e) { throw new Error(e.name === 'AbortError' ? 'timed out' : e.name === 'TypeError' ? 'could not reach Google' : e.message); }
-  finally { clearTimeout(timer); }
+  } catch (e) {
+    if (e.name === 'AbortError') throw new Error('timed out');
+    if (e.name === 'TypeError') { const x = new Error(relay ? 'couldn’t reach your relay; check its URL' : 'OpenAI doesn’t take calls from web pages, so add your relay URL'); x.reach = true; throw x; }
+    throw e;
+  } finally { clearTimeout(timer); }
 }
-async function fromGemini(url, key) {                      // any shop: Gemini reads the page with its URL tool
-  const prompt = `Read this product page: ${url}
+async function pageText(url) {                             // the product page as plain text, fetched by the relay
+  const relay = getRelay(); if (!relay) return null;
+  const r = await fetch(`${relay}/page?url=${encodeURIComponent(url)}`);
+  if (!r.ok) return null;
+  const doc = new DOMParser().parseFromString(await r.text(), 'text/html');   // inert: no scripts run, nothing loads
+  const meta = n => { const m = doc.querySelector(`meta[property="${n}"],meta[name="${n}"]`); return (m && m.getAttribute('content')) || ''; };
+  const ld = [...doc.querySelectorAll('script[type="application/ld+json"]')].map(s => s.textContent).join('\n').replace(/\s+/g, ' ').slice(0, 6000);
+  doc.querySelectorAll('script,style,noscript,svg,template,iframe,header,footer,nav').forEach(n => n.remove());
+  const bits = [], tw = doc.createTreeWalker(doc.body || doc.documentElement, NodeFilter.SHOW_TEXT);
+  while (tw.nextNode()) bits.push(tw.currentNode.nodeValue);
+  const body = bits.join(' ').replace(/\s+/g, ' ').trim();
+  const img = meta('og:image').replace(/^\/\//, 'https://');
+  return { img: /^https:\/\//.test(img) ? img : '', text: [`Title: ${doc.title || meta('og:title')}`, ld && `Structured data: ${ld}`, `Page text: ${body}`].filter(Boolean).join('\n').slice(0, 24000) };
+}
+async function fromOpenAI(url, key, shopText) {            // a small OpenAI model reads the page for the overall size
+  const page = await pageText(url).catch(() => null), text = (page && page.text) || shopText;
+  if (!text) return null;
+  const prompt = `Below is the text of a furniture product page (${url}).
 Reply with ONLY one JSON object and nothing else:
-{"name": "brand and product name in English", "width_cm": 0, "depth_cm": 0, "height_cm": 0, "color_name": "default colour and finish", "color_hex": "#rrggbb", "image_url": "absolute https URL of the main product photo"}
-Sizes are the overall outside dimensions of the item as sold in its default option: width is the longest side seen from the front, depth is front to back, height is floor to top. Convert mm to cm.`;
-  const j = await gemini(`v1beta/models/${TEXT_MODEL}:generateContent`, key, { contents: [{ role: 'user', parts: [{ text: prompt }] }], tools: [{ url_context: {} }] });
-  const txt = ((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || []).map(p => p.text || '').join('');
+{"name": "brand and product name in English", "width_cm": 0, "depth_cm": 0, "height_cm": 0, "color_name": "default colour and finish in English", "color_hex": "#rrggbb", "image_url": "absolute https URL of the main product photo, or empty"}
+Sizes are the overall outside dimensions of the item as sold in its default option: width is the longest side seen from the front, depth is front to back, height is floor to top. If the page gives module or inner sizes plus an overall size, use the overall size. Convert mm to cm. Use 0 for a size the page doesn't give.
+
+${text}`;
+  const j = await openai('/v1/responses', key, { model: TEXT_MODEL, input: prompt });
+  const txt = j.output_text || (j.output || []).flatMap(o => o.content || []).map(c => c.text || '').join('');
   const o = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1));
   const n = v => (+v > 0 ? +v / 100 : 0);
-  return { name: String(o.name || ''), w: n(o.width_cm), d: n(o.depth_cm), h: n(o.height_cm), color: /^#[0-9a-f]{6}$/i.test(o.color_hex || '') ? o.color_hex : '', colorName: String(o.color_name || ''), img: /^https:\/\//.test(o.image_url || '') ? o.image_url : '' };
+  return { name: String(o.name || ''), w: n(o.width_cm), d: n(o.depth_cm), h: n(o.height_cm), color: /^#[0-9a-f]{6}$/i.test(o.color_hex || '') ? o.color_hex : '', colorName: String(o.color_name || ''),
+    img: (page && page.img) || (/^https:\/\//.test(o.image_url || '') ? o.image_url : '') };
 }
 fImport.addEventListener('click', async () => {
   const url = fUrl.value.trim();
   if (!/^https?:\/\//i.test(url)) { fMsg.textContent = 'Paste the full product link (https://…).'; return; }
   form = { url }; fImport.disabled = true; fMsg.textContent = 'Reading the product page…';
-  let info = null, err = '';
-  try { info = await fromShopify(url); } catch (e) { err = e.message; }
-  if (getKey() && !inClaude()) {                           // Gemini reads the page's overall size, which beats a size in the title
+  let info = null, err = '', reach = false;
+  try { info = await fromShopify(url); } catch (_) {}
+  if (getKey() && !inClaude()) {                           // the model reads the page's overall size, which beats a size in the title
     fMsg.textContent = 'Reading the size from the page…';
-    try { const g = await fromGemini(url, getKey()); info = info || {}; for (const [k, v] of Object.entries(g)) if (v) info[k] = v; if (g.w) info.from = 'page'; } catch (e) { err = e.message; }
+    try {
+      const g = await fromOpenAI(url, getKey(), info && info.text);
+      if (g) { info = info || {}; for (const [k, v] of Object.entries(g)) if (v) info[k] = v; if (g.w) info.from = 'page'; }
+      else if (!getRelay()) { reach = true; err = 'this shop needs your relay'; }
+    } catch (e) { err = e.message; reach = !!e.reach; }
   }
   fImport.disabled = false;
   if (info) {
@@ -1077,10 +1119,12 @@ fImport.addEventListener('click', async () => {
     fImgNote.textContent = info.img ? 'Photo found on the page' : IMG_NOTE;
     fMsg.textContent = !info.w ? 'Found the product but not its size. Enter W, D and H.'
       : info.from === 'shop' ? 'Size taken from the product title (may be the inner size). Check it, then add it.' : 'Size read from the product page. Check it, then add it.';
+    if (reach) { fMsg.textContent += getRelay() ? ' Couldn’t reach your relay to read the full page; check its URL below.' : ' Add your relay below to read the full page.'; showSetup(fMsg); }
   } else {
     if (inClaude()) { noteWithLink(fMsg, 'Link import works on the hosted copy of this page; claude.ai pages can’t open other sites. Enter the size below, or'); return; }
-    fMsg.textContent = getKey() ? `Couldn’t read that page${err ? ` (${err})` : ''}. Enter the size below.`
-      : 'Couldn’t read that shop directly. Add a Gemini key in the Photo panel to read any page, or enter the size below.';
+    if (!getKey()) { fMsg.textContent = 'Couldn’t read that shop directly. Add your OpenAI key and relay below to read any page, or enter the size.'; showSetup(fMsg); return; }
+    if (reach) { fMsg.textContent = getRelay() ? 'Couldn’t reach your relay. Check its URL below, or enter the size.' : 'Reading this page needs your relay. Add its URL below, or enter the size.'; showSetup(fMsg); return; }
+    fMsg.textContent = `Couldn’t read that page${err ? ` (${err})` : ''}. Enter the size below.`;
   }
 });
 async function shrink(blob, max) {                         // downscale photos to keep requests and storage small
@@ -1176,7 +1220,7 @@ shutter.addEventListener('click', () => {                  // render just the fr
   openPhoto({ url, boxes, ar: fr.portrait ? '3:4' : '4:3', result: '' });
 });
 
-/* ───────── photo: Gemini (Nano Banana) turns the layout shot into an interior photo ───────── */
+/* ───────── photo: OpenAI GPT Image turns the layout shot into an interior photo ───────── */
 const STYLES = [
   ['Warm minimal', 'warm, airy and calm: soft afternoon sun, linen, light oak and ceramic textures, a few books and a vase of branches, lived-in but uncluttered, gentle film-like warmth'],
   ['Japandi', 'Japandi: natural wood, a paper lantern, low clay vessels, a muted earthy palette, serene and balanced'],
@@ -1184,13 +1228,31 @@ const STYLES = [
   ['Evening', 'cozy evening: warm 2700K lamp light in soft pools, dusk blue outside the windows, a little candle glow, intimate'],
   ['Gallery', 'gallery-like calm: crisp white, one large abstract artwork, sculptural objects, bright diffuse daylight'],
 ];
-const MODELS = [['Nano Banana 2', 'gemini-3.1-flash-image', '1K'], ['Nano Banana Pro', 'gemini-3-pro-image', '2K']];
+const MODELS = [['GPT Image 2.6', 'gpt-image-2.6-sunburst', 'high'], ['2.6 Flare', 'gpt-image-2.6-flare', 'high']];   // Sunburst keeps fine detail; Flare is faster
 const pcfg = Object.assign({ style: STYLES[0][0], model: MODELS[0][1] }, load('home3d.photo', {}));
-const pImg = $('#pImg'), pInfo = $('#pInfo'), pMsg = $('#pMsg'), pGen = $('#pGen'), pFlip = $('#pFlip'), pSave = $('#pSave'), pKeyRow = $('#pKeyRow'), pKey = $('#pKey');
-const BLOCKED = 'AI photos run on the hosted copy of this page. Pages inside claude.ai can’t reach Google.', HOSTED = 'https://greathahn.github.io/virtual/home3d.html';
-function noteWithLink(el, text) { el.textContent = `${text} `; const a = document.createElement('a'); a.href = HOSTED; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Open hosted copy'; a.style.color = 'inherit'; a.style.fontWeight = '600'; el.append(a); }
+if (!MODELS.some(m => m[1] === pcfg.model)) pcfg.model = MODELS[0][1];
+const pImg = $('#pImg'), pInfo = $('#pInfo'), pMsg = $('#pMsg'), pGen = $('#pGen'), pFlip = $('#pFlip'), pSave = $('#pSave');
+const BLOCKED = 'AI photos run on the hosted copy of this page. Pages inside claude.ai can’t reach OpenAI.', HOSTED = 'https://greathahn.github.io/virtual/home3d.html';
+function noteWithLink(el, text) { el.textContent = `${text} `; const a = document.createElement('a'); a.href = HOSTED; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Open hosted copy'; el.append(a); }
 let shot = null, busy = false;
-const getKey = () => { try { return (ST && ST.getItem('home3d.gkey')) || ''; } catch (_) { return ''; } };
+/* one OpenAI setup card, moved under whichever message needs it */
+const aiSetup = $('#aiSetup'), sKey = $('#sKey'), sRelay = $('#sRelay');
+let setupMsg = pMsg;
+function showSetup(msgEl, text) {
+  msgEl.after(aiSetup); setupMsg = msgEl;
+  if (text) msgEl.textContent = text;
+  sKey.value = ''; sKey.placeholder = getKey() ? 'Key saved · paste a new one to replace' : 'OpenAI API key';
+  sRelay.value = getRelay(); aiSetup.hidden = false;
+  requestAnimationFrame(() => aiSetup.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+}
+$('#sSave').addEventListener('click', () => {
+  const k = sKey.value.trim(), r = sRelay.value.trim().replace(/\/+$/, '');
+  if (r && !/^https:\/\/[^\s/?#]+$/i.test(r)) { setupMsg.textContent = 'The relay URL looks like https://home3d-relay.your-name.workers.dev'; return; }
+  try { if (ST) { if (k) ST.setItem('home3d.okey', k); if (r) ST.setItem('home3d.relay', r); else ST.removeItem('home3d.relay'); } } catch (_) {}
+  aiSetup.hidden = true; renderChips();
+  setupMsg.textContent = !getKey() ? 'Add an OpenAI API key to use AI.' : getRelay() ? 'Saved on this device only.' : 'Key saved. Add your relay URL too: OpenAI won’t answer a web page directly.';
+});
+$('#sClose').addEventListener('click', () => { aiSetup.hidden = true; });
 function chipRow(el, items, cur, onPick) {
   el.textContent = '';
   for (const [label, val] of items) {
@@ -1201,33 +1263,33 @@ function chipRow(el, items, cur, onPick) {
 function renderChips() {
   chipRow($('#pStyles'), STYLES.map(s => [s[0], s[0]]), pcfg.style, v => { pcfg.style = v; store('home3d.photo', pcfg); renderChips(); });
   chipRow($('#pModels'), MODELS.map(m => [m[0], m[1]]), pcfg.model, v => { pcfg.model = v; store('home3d.photo', pcfg); renderChips(); });
-  if (!inClaude() && getKey()) {
-    const k = document.createElement('button'); k.className = 'chip'; k.textContent = 'API key';
-    k.addEventListener('click', () => { pKeyRow.hidden = !pKeyRow.hidden; }); $('#pModels').append(k);
+  if (!inClaude()) {
+    const k = document.createElement('button'); k.className = 'chip ghost'; k.textContent = 'Setup';
+    k.addEventListener('click', () => { if (aiSetup.hidden || setupMsg !== pMsg) showSetup(pMsg); else aiSetup.hidden = true; }); $('#pModels').append(k);
   }
 }
 function openPhoto(s) {
   shot = s; pImg.src = s.url; pFlip.hidden = pSave.hidden = true; pGen.textContent = 'Generate photo';
   pInfo.textContent = s.boxes.length ? `In the frame: ${s.boxes.map(b => b.f.name).join(', ')}` : 'No furniture in the frame. The AI will style the room on its own.';
-  renderChips(); pKeyRow.hidden = inClaude() || !!getKey();
-  if (inClaude()) noteWithLink(pMsg, BLOCKED); else pMsg.textContent = '';
+  renderChips(); aiSetup.hidden = true; pMsg.textContent = '';
+  if (inClaude()) noteWithLink(pMsg, BLOCKED);
+  else if (!getKey() || !getRelay()) showSetup(pMsg, 'Set up OpenAI once: your API key and relay URL.');
   openSheet(psheet);
 }
-$('#pKeySave').addEventListener('click', () => {
-  const k = pKey.value.trim(); if (!k) return;
-  try { if (ST) ST.setItem('home3d.gkey', k); } catch (_) {}
-  pKey.value = ''; pKeyRow.hidden = true; pMsg.textContent = 'Key saved on this device only.'; renderChips();
-});
 pFlip.addEventListener('click', () => { const res = shot.showing !== 'result'; shot.showing = res ? 'result' : 'layout'; pImg.src = res ? shot.result : shot.url; pFlip.textContent = res ? 'Layout' : 'Photo'; });
-pSave.addEventListener('click', () => { const a = document.createElement('a'); a.href = shot.result; a.download = `home-photo-${Date.now()}.png`; document.body.append(a); a.click(); a.remove(); });
+pSave.addEventListener('click', () => {
+  const a = document.createElement('a'); a.href = shot.result; a.download = `home-photo-${Date.now()}.${/^data:image\/png/.test(shot.result) ? 'png' : 'jpg'}`;
+  document.body.append(a); a.click(); a.remove();
+});
 const shopifyCdn = u => { const m = /^https:\/\/[^/]+\/(?:media\/)?(s\/files\/.+)$/.exec(u); return m && !/cdn\.shopify\.com/.test(u) ? `https://cdn.shopify.com/${m[1]}` : null; };
-async function imagePart(src) {                            // product photo as bytes when the shop allows it, else as a link
-  if (src.startsWith('data:')) return { inline_data: { mime_type: src.slice(5, src.indexOf(';')), data: src.slice(src.indexOf(',') + 1) } };
-  for (const u of [src, shopifyCdn(src)]) {
+async function imageInput(src) {                           // product photo as a small data URL when it can be fetched, else its link for OpenAI to fetch
+  if (src.startsWith('data:')) return src;
+  const relay = getRelay();
+  for (const u of [src, shopifyCdn(src), relay && `${relay}/page?url=${encodeURIComponent(src)}`]) {
     if (!u) continue;
-    try { const r = await fetch(u); if (r.ok) return { inline_data: { mime_type: 'image/jpeg', data: (await shrink(await r.blob(), 1024)).split(',')[1] } }; } catch (_) {}
+    try { const r = await fetch(u); if (r.ok) return await shrink(await r.blob(), 1024); } catch (_) {}
   }
-  return { file_data: { mime_type: 'image/jpeg', file_uri: src } };
+  return src;
 }
 function buildPrompt(s) {
   const st = (STYLES.find(x => x[0] === pcfg.style) || STYLES[0])[1];
@@ -1246,21 +1308,23 @@ pGen.addEventListener('click', async () => {
   if (!shot || busy) return;
   if (inClaude()) { noteWithLink(pMsg, BLOCKED); return; }
   const key = getKey();
-  if (!key) { pKeyRow.hidden = false; pMsg.textContent = 'Add a Gemini API key (from aistudio.google.com/apikey). It stays on this device.'; pKey.focus(); return; }
-  busy = true; pGen.disabled = true; pMsg.textContent = 'Composing your photo… about 10 to 40 seconds.';
+  if (!key) { showSetup(pMsg, 'Add your OpenAI API key (platform.openai.com › API keys) and relay URL.'); sKey.focus(); return; }
+  busy = true; pGen.disabled = true; aiSetup.hidden = true; pMsg.textContent = 'Composing your photo… usually under a minute.';
   try {
     const m = MODELS.find(x => x[1] === pcfg.model) || MODELS[0];
-    const parts = [{ text: buildPrompt(shot) }, { inline_data: { mime_type: 'image/jpeg', data: shot.url.slice(shot.url.indexOf(',') + 1) } }];
-    for (const b of shot.boxes) if (b.ref) parts.push(await imagePart(b.f.img));
-    const j = await gemini(`v1/models/${m[1]}:generateContent`, key, { contents: [{ role: 'user', parts }], generationConfig: { responseModalities: ['IMAGE'], responseFormat: { image: { aspectRatio: shot.ar, imageSize: m[2] } } } }, 180000);
-    const c = j.candidates && j.candidates[0], ps = (c && c.content && c.content.parts) || [];
-    const img = ps.filter(p => !p.thought).map(p => p.inlineData || p.inline_data).find(Boolean);
-    if (!img) throw new Error(c && c.finishReason ? `no image (${c.finishReason})` : (j.promptFeedback && j.promptFeedback.blockReason) || 'no image returned');
-    shot.result = `data:${img.mimeType || img.mime_type || 'image/png'};base64,${img.data}`;
+    const images = [{ image_url: shot.url }];              // image 1 = layout render, then one photo per box with a ref
+    for (const b of shot.boxes) if (b.ref) images.push({ image_url: await imageInput(b.f.img) });
+    const j = await openai('/v1/images/edits', key, { model: m[1], prompt: buildPrompt(shot), images, size: shot.ar === '3:4' ? '1152x1536' : '1536x1152', quality: m[2], output_format: 'jpeg', n: 1 }, 300000);
+    const d = j.data && j.data[0];
+    if (!d || !(d.b64_json || d.url)) throw new Error('no image came back');
+    shot.result = d.b64_json ? `data:image/jpeg;base64,${d.b64_json}` : d.url;
     shot.showing = 'result'; pImg.src = shot.result;
     pFlip.hidden = pSave.hidden = false; pFlip.textContent = 'Layout'; pGen.textContent = 'Try again';
     pMsg.textContent = 'Done. Save it, or tap Try again for another take.';
-  } catch (e) { pMsg.textContent = `Couldn’t make the photo: ${e.message}`; }
+  } catch (e) {
+    pMsg.textContent = `Couldn’t make the photo: ${e.message}.`.replace(/\.\.$/, '.');
+    if (e.reach) showSetup(pMsg);
+  }
   finally { busy = false; pGen.disabled = false; }
 });
 buildFurn(); camLabels();
