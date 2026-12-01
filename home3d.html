@@ -95,6 +95,13 @@ body.walk #selbar{top:calc(max(14px,env(safe-area-inset-top)) + 96px)}
 .note:empty{display:none}
 .note a{color:inherit;font-weight:600}
 .card .card{padding:0;background:none}
+.sheet.edit{max-height:46vh;gap:10px}
+.ebody{display:grid;gap:8px}
+.erow{display:grid;grid-template-columns:minmax(0,1fr) 40px 76px 40px;gap:6px;align-items:center}
+.erow span{font-size:14px;color:var(--ink)}
+.erow button{width:40px;height:40px;padding:0;border-radius:10px;background:var(--card2);font-size:20px;font-weight:500}
+.sheet .erow input{height:40px;padding:0 8px;text-align:right}
+.erow small{grid-column:1/-1;margin-top:-4px;font-size:12px;color:var(--sub)}
 .lbl{margin:2px 0 -4px;font-size:13px;color:var(--sub)}
 .items{display:grid;gap:8px}
 .item{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px;border-radius:12px;background:var(--card)}
@@ -126,7 +133,7 @@ body.walk #selbar{top:calc(max(14px,env(safe-area-inset-top)) + 96px)}
 <div id="labels"></div>
 <svg id="msvg" aria-hidden="true"></svg>
 <div id="mlabels"><div id="mpend" class="mp" hidden></div></div>
-<header class="top"><h1>Home 3D <span id="ver">v1.8</span></h1><p id="hint">Drag to rotate · pinch to zoom · tap a door</p></header>
+<header class="top"><h1>Home 3D <span id="ver">v1.9</span></h1><p id="hint">Drag to rotate · pinch to zoom · tap a door</p></header>
 <div id="hud" hidden></div>
 <div id="joy" hidden><div id="knob"></div></div>
 <nav class="dock" aria-label="View controls">
@@ -144,6 +151,7 @@ body.walk #selbar{top:calc(max(14px,env(safe-area-inset-top)) + 96px)}
 <div class="tools">
   <button id="tClear" hidden aria-label="Clear measurements"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span class="tx">Clear</span></button>
   <button id="tFurn" aria-label="Furniture"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 11V8.5A2.5 2.5 0 0 1 8 6h8a2.5 2.5 0 0 1 2.5 2.5V11" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M4 11.5A1.5 1.5 0 0 1 5.5 13v2h13v-2a1.5 1.5 0 0 1 3 0V17a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1v-4A1.5 1.5 0 0 1 4 11.5zM5.5 18v1.5M18.5 18v1.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg><span class="tx">Furniture</span></button>
+  <button id="tEdit" aria-pressed="false" aria-label="Edit home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-4-4L4 16z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M13.5 6.5l4 4" fill="none" stroke="currentColor" stroke-width="1.7"/></svg><span class="tx">Edit</span></button>
   <button id="tMeasure" aria-pressed="false" aria-label="Measure"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 15.5 15.5 3.5l5 5-12 12z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M7.5 11.5l1.6 1.6M10.5 8.5l2.4 2.4M13.5 5.5l1.6 1.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span class="tx">Measure</span></button>
 </div>
 <div id="vf" hidden></div>
@@ -183,6 +191,12 @@ body.walk #selbar{top:calc(max(14px,env(safe-area-inset-top)) + 96px)}
   <div class="row"><button id="pGen" class="btn">Generate photo</button><button id="pFlip" class="btn alt" hidden>Layout</button><button id="pSave" class="btn alt" hidden>Save</button></div>
   <p class="foot" data-ver></p>
 </section>
+<section id="esheet" class="sheet edit" hidden aria-label="Edit">
+  <div class="hd"><h2 id="eTitle">Edit</h2><button class="x" data-close aria-label="Close">×</button></div>
+  <p id="eNote" class="note"></p>
+  <div id="eBody" class="ebody"></div>
+  <p class="foot" data-ver></p>
+</section>
 <div id="flash"></div>
 <div id="toast" hidden></div>
 <div id="load">Loading 3D model…</div>
@@ -199,6 +213,9 @@ const $ = s => document.querySelector(s);
 const canvas = $('#c'), labelsEl = $('#labels'), hud = $('#hud'), joyEl = $('#joy'), knob = $('#knob'), hint = $('#hint');
 const tLabels = $('#tLabels'), tCut = $('#tCut'), tDoor = $('#tDoor');
 let loadEl = $('#load');
+const ST = (() => { try { const s = window.localStorage; s.setItem('h3', '1'); s.removeItem('h3'); return s; } catch (_) { return null; } })();
+const load = (k, d) => { try { const v = ST && ST.getItem(k); return v ? JSON.parse(v) : d; } catch (_) { return d; } };
+const store = (k, v) => { try { if (ST) ST.setItem(k, JSON.stringify(v)); } catch (_) {} };
 
 /* ───────── plan data ─────────
    Metres. x → east (right on the plan), z → south (down on the plan).
@@ -210,38 +227,39 @@ let loadEl = $('#load');
 const H = 2.3, BOT = -0.35, SLAB = -0.12, CUT = 1.15, EXT = 0.22, INT = 0.14;
 const CX = 6.19, CZ = 6.19;
 const W = (x1, z1, x2, z2, t, ops, hh) => ({ x1, z1, x2, z2, t, ops, hh });
-const win = (a, b, s = 0.5, t = 2.15) => ({ k: 'win', a, b, s, t });
+const win = (a, b, s = 0.5, t = 2.15, id = '') => ({ k: 'win', a, b, s, t, id });
+const stub = (id, x1, z1, x2, z2, t) => ({ ...W(x1, z1, x2, z2, t), id, rm: 1 });   // short wall, not structural: may be removed
 const WALLS = [
   W(5.04, 0, 5.04, 5.29, .18),                                         // kitchen west wall
-  W(5.04, 0, 6.70, 0, EXT, [win(5.18, 6.54)]),                          // kitchen, extended
+  W(5.04, 0, 6.70, 0, EXT, [win(5.18, 6.54, .5, 2.15, 'kitchen')]),                          // kitchen, extended
   W(6.70, 0, 6.70, .57, EXT),
-  W(6.70, .57, 8.67, .57, EXT, [win(6.90, 8.44)]),
+  W(6.70, .57, 8.67, .57, EXT, [win(6.90, 8.44, .5, 2.15, 'kitchen-2')]),
   W(8.67, .57, 8.67, .81, EXT),
   W(8.67, .81, 8.67, 4.99, .16),                                        // kitchen | bedroom 3
-  W(8.67, .81, 12.38, .81, EXT, [win(8.98, 11.15)]),                    // bedroom 3, extended
+  W(8.67, .81, 12.38, .81, EXT, [win(8.98, 11.15, .5, 2.15, 'bedroom-3')]),                    // bedroom 3, extended
   W(12.38, .81, 12.38, 12.37, EXT),                                     // east wall
-  W(3.23, 12.37, 12.38, 12.37, EXT, [win(3.77, 7.42, .45), win(8.76, 11.45)]), // south wall
+  W(3.23, 12.37, 12.38, 12.37, EXT, [win(3.77, 7.42, .45, 2.15, 'living'), win(8.76, 11.45, .5, 2.15, 'balcony')]), // south wall
   W(3.23, 6.59, 3.23, 12.37, .18),                                      // living | bedroom 2
-  W(0, 11.51, 3.23, 11.51, EXT, [win(.34, 3.02)]),                      // bedroom 2, extended
+  W(0, 11.51, 3.23, 11.51, EXT, [win(.34, 3.02, .5, 2.15, 'bedroom-2')]),                      // bedroom 2, extended
   W(0, 6.59, 0, 11.51, EXT),
   W(0, 6.59, 1.45, 6.59, EXT),
   W(1.45, 6.59, 3.23, 6.59, INT, [{ k: 'door', a: 2.29, b: 3.11, h: 'b', sw: 1, open: 1 }]),
   W(1.45, 2.78, 1.45, 5.29, EXT),                                       // bath west
   W(1.45, 2.78, 5.04, 2.78, .18, [{ k: 'door', a: 3.47, b: 4.28, h: 'b', sw: -1, f: -.11, front: 1 }]), // front door
   W(2.40, .76, 2.40, 2.78, .18, [{ k: 'door', a: 1.13, b: 1.99, h: 'b', sw: -1, f: -.11, front: 1 }]), // vestibule door
-  W(2.40, .76, 4.39, .76, .18, [win(2.57, 4.12, .9, 2.1)]),
+  W(2.40, .76, 4.39, .76, .18, [win(2.57, 4.12, .9, 2.1, 'vestibule')]),
   W(3.26, 2.78, 3.26, 5.29, INT),                                       // bath | entry
   W(1.45, 5.29, 3.26, 5.29, INT, [{ k: 'door', a: 2.35, b: 3.14, h: 'b', sw: -1, open: 1 }]),
-  W(4.44, 5.29, 5.04, 5.29, .12),                                       // end of shoe cabinet
+  stub('shoe-end', 4.44, 5.29, 5.04, 5.29, .12),                         // end of shoe cabinet
   W(8.67, 4.99, 12.38, 4.99, INT, [{ k: 'door', a: 8.785, b: 9.59, h: 'a', sw: -1, open: 1 }]),
   W(9.81, 4.99, 9.81, 6.64, INT),                                       // main bath west
   W(7.95, 6.64, 12.38, 6.64, INT, [{ k: 'door', a: 8.075, b: 8.905, h: 'a', sw: 1, open: 1 }, { k: 'open', a: 9.81, b: 10.69, t: 2.1 }, { k: 'door', a: 10.745, b: 11.54, h: 'a', sw: -1, open: 1 }]),
   W(9.81, 6.16, 10.69, 6.16, .10), W(10.69, 6.16, 10.69, 6.64, .10),    // niche
   W(7.95, 6.64, 7.95, 12.37, INT, [{ k: 'slide', a: 10.60, b: 11.62, t: 2.15 }]), // sliding door to the balcony
-  W(7.95, 10.52, 12.38, 10.52, .16, [win(8.76, 11.45, .45)]),          // main bedroom | balcony
+  W(7.95, 10.52, 12.38, 10.52, .16, [win(8.76, 11.45, .45, 2.15, 'main-bedroom')]),          // main bedroom | balcony
   // wing walls left where the old balcony walls came out
-  W(0, 10.24, .32, 10.24, .16), W(3.04, 10.24, 3.75, 10.24, .16), W(7.44, 10.24, 7.95, 10.24, .16),
-  W(5.04, 2.11, 6.12, 2.11, .16), W(8.35, 2.11, 8.67, 2.11, .16), W(8.67, 2.03, 8.96, 2.03, .16), W(11.15, 2.03, 12.38, 2.03, .16),
+  stub('wing-bedroom-2', 0, 10.24, .32, 10.24, .16), stub('wing-living-w', 3.04, 10.24, 3.75, 10.24, .16), stub('wing-living-e', 7.44, 10.24, 7.95, 10.24, .16),
+  stub('wing-kitchen', 5.04, 2.11, 6.12, 2.11, .16), stub('wing-kitchen-e', 8.35, 2.11, 8.67, 2.11, .16), stub('wing-bedroom-3', 8.67, 2.03, 8.96, 2.03, .16), stub('wing-bedroom-3e', 11.15, 2.03, 12.38, 2.03, .16),
   // low parapet of the outdoor ledge
   W(2.04, 11.51, 2.04, 12.07, .12, null, 1), W(2.04, 12.07, 3.23, 12.07, .12, null, 1),
 ];
@@ -366,7 +384,7 @@ const FLOOR = {
 
 /* ───────── geometry batching ───────── */
 const SIDE = new THREE.Color(0xf2efe9), CAP = new THREE.Color(0x3a3d42), SILL = new THREE.Color(0xe6e2db);
-const batches = {};
+let batches = {};
 const addTo = (k, g) => { (batches[k] ||= []).push(g); return g; };
 function boxG(x0, y0, z0, x1, y1, z1) {
   return new THREE.BoxGeometry(Math.abs(x1 - x0), Math.abs(y1 - y0), Math.abs(z1 - z0)).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
@@ -380,52 +398,87 @@ function colorize(g, top, side) {
 const addBox = (k, x0, y0, z0, x1, y1, z1, top) => addTo(k, top ? colorize(boxG(x0, y0, z0, x1, y1, z1), top, SIDE) : boxG(x0, y0, z0, x1, y1, z1));
 const colliders = [], solids = [], caps = [], doors = [];  // solids: footprints the measure tool snaps to
 let slider = null;
+const structGroup = new THREE.Group(), editGroup = new THREE.Group();   // what edits rebuild; tap targets for edit mode
+editGroup.visible = false; scene.add(structGroup, editGroup);
+
+/* ───────── plan edits: kitchen run, windows, short walls (saved on this device) ───────── */
+const KDEF = { c0: 2.19, len: 3.10, d: .67, h: .86, u0: 2.19, ulen: 3.10, ud: .35, uy0: 1.45, uy1: 2.25, sink: 1.86, sinkW: .70, cook: .79, cookW: .52 };
+const ARCH = (() => { const a = load('home3d.arch', {}) || {}; return { k: { ...KDEF, ...(a.k || {}) }, win: a.win || {}, gone: Array.isArray(a.gone) ? a.gone : [] }; })();
+const saveArch = () => store('home3d.arch', ARCH);
+const doorState = new Map();                               // open or shut, kept across rebuilds
+let editOn = false, edSel = null;                         // edit mode, and what it has selected
+const EDIT_MAT = new THREE.MeshBasicMaterial({ color: 0x1f6feb, transparent: true, opacity: .12, depthWrite: false });
+const EDIT_ON = new THREE.MeshBasicMaterial({ color: 0x1f6feb, transparent: true, opacity: .38, depthWrite: false });
+const EDIT_GONE = new THREE.MeshBasicMaterial({ color: 0xe8590c, transparent: true, opacity: .22, depthWrite: false });
+function editBox(edit, x0, y0, z0, x1, y1, z1) {           // tap target, a little proud of what it stands for
+  const e = .012, m = new THREE.Mesh(boxG(Math.min(x0, x1) - e, Math.min(y0, y1) - e, Math.min(z0, z1) - e, Math.max(x0, x1) + e, Math.max(y0, y1) + e, Math.max(z0, z1) + e), edit.gone ? EDIT_GONE : EDIT_MAT);
+  m.userData.edit = edit; editGroup.add(m); return m;
+}
 
 /* ───────── walls with openings ───────── */
-const walls = WALLS.map(o => {
+function wallInfo(o, i) {
   const horiz = Math.abs(o.z1 - o.z2) < 1e-6;
-  return { horiz, c: horiz ? o.z1 : o.x1, s0: horiz ? Math.min(o.x1, o.x2) : Math.min(o.z1, o.z2), s1: horiz ? Math.max(o.x1, o.x2) : Math.max(o.z1, o.z2), t: o.t, ops: o.ops || [], hh: o.hh || H };
-});
+  return { horiz, c: horiz ? o.z1 : o.x1, s0: horiz ? Math.min(o.x1, o.x2) : Math.min(o.z1, o.z2), s1: horiz ? Math.max(o.x1, o.x2) : Math.max(o.z1, o.z2), t: o.t, hh: o.hh || H, id: o.id || '', rm: !!o.rm, i,
+    ops: (o.ops || []).map((op, j) => ({ type: 'slide2', ...op, ...(op.id && ARCH.win[op.id] || {}), key: `${i}:${j}` })) };
+}
 const onWall = (w, x, z) => w.horiz
   ? Math.abs(z - w.c) < .012 && x > w.s0 - .012 && x < w.s1 + .012
   : Math.abs(x - w.c) < .012 && z > w.s0 - .012 && z < w.s1 + .012;
-for (const w of walls) for (const end of [0, 1]) {         // close corners: run into perpendicular walls
-  const s = end ? w.s1 : w.s0, x = w.horiz ? s : w.c, z = w.horiz ? w.c : s;
-  let e = 0;
-  for (const o of walls) if (o !== w && o.horiz !== w.horiz && onWall(o, x, z)) e = Math.max(e, o.t / 2);
-  w[end ? 'e1' : 'e0'] = e;
-}
 function wb(w, k, a, b, y0, y1, d0, d1) {
   return w.horiz ? addBox(k, a, y0, w.c + d0, b, y1, w.c + d1) : addBox(k, w.c + d0, y0, a, w.c + d1, y1, b);
 }
+const wallRect = (w, a, b) => w.horiz ? { x0: a, z0: w.c - w.t / 2, x1: b, z1: w.c + w.t / 2 } : { x0: w.c - w.t / 2, z0: a, x1: w.c + w.t / 2, z1: b };
 function wallPiece(w, a, b, y0, y1) {
-  const r = w.horiz ? { x0: a, z0: w.c - w.t / 2, x1: b, z1: w.c + w.t / 2 } : { x0: w.c - w.t / 2, z0: a, x1: w.c + w.t / 2, z1: b };
+  const r = wallRect(w, a, b);
   const full = y1 >= w.hh - 1e-4;
   addBox('wall', r.x0, y0, r.z0, r.x1, y1, r.z1, full && w.hh >= H ? CAP : SILL);
   if (y0 < 1 && y1 > .3) { colliders.push(r); solids.push(r); }
   if (full && w.hh >= H && y0 <= 0) caps.push([r.x0, r.z0, r.x1, r.z1]);
 }
-for (const w of walls) {
-  let cur = w.s0 - w.e0;
-  for (const o of [...w.ops].sort((p, q) => p.a - q.a)) {
-    if (o.a > cur + 1e-4) wallPiece(w, cur, o.a, BOT, w.hh);
-    const sill = o.k === 'win' ? o.s : (o.f ?? 0) - .005;
-    const top = o.t ?? 2.1;
-    wallPiece(w, o.a, o.b, BOT, sill);
-    if (top < w.hh - 1e-4) wallPiece(w, o.a, o.b, top, w.hh);
-    if (o.k === 'win') addWindow(w, o.a, o.b, sill, top);
-    else if (o.k === 'door') addDoor(w, o, top);
-    else if (o.k === 'slide') addSlider(w, o, top);
-    cur = o.b;
+function buildWalls() {
+  const walls = [], gone = [];
+  WALLS.forEach((o, i) => (o.id && ARCH.gone.includes(o.id) ? gone : walls).push(wallInfo(o, i)));
+  for (const w of walls) for (const end of [0, 1]) {       // close corners: run into perpendicular walls
+    const s = end ? w.s1 : w.s0, x = w.horiz ? s : w.c, z = w.horiz ? w.c : s;
+    let e = 0;
+    for (const o of walls) if (o !== w && o.horiz !== w.horiz && onWall(o, x, z)) e = Math.max(e, o.t / 2);
+    w[end ? 'e1' : 'e0'] = e;
   }
-  const end = w.s1 + w.e1;
-  if (end > cur + 1e-4) wallPiece(w, cur, end, BOT, w.hh);
+  for (const w of walls) {
+    let cur = w.s0 - w.e0;
+    for (const o of [...w.ops].sort((p, q) => p.a - q.a)) {
+      if (o.a > cur + 1e-4) wallPiece(w, cur, o.a, BOT, w.hh);
+      const sill = o.k === 'win' ? o.s : (o.f ?? 0) - .005;
+      const top = o.t ?? 2.1;
+      wallPiece(w, o.a, o.b, BOT, sill);
+      if (top < w.hh - 1e-4) wallPiece(w, o.a, o.b, top, w.hh);
+      if (o.k === 'win') {
+        addWindow(w, o.a, o.b, sill, top, o.type);
+        const r = wallRect(w, o.a, o.b); colliders.push(r); solids.push(r);   // glass stops you walking through, even floor to ceiling
+        if (o.id) { const q = wallRect(w, o.a, o.b), g = .03; editBox({ kind: 'win', id: o.id }, q.x0 - (w.horiz ? 0 : g), sill, q.z0 - (w.horiz ? g : 0), q.x1 + (w.horiz ? 0 : g), top, q.z1 + (w.horiz ? g : 0)); }
+      }
+      else if (o.k === 'door') addDoor(w, o, top);
+      else if (o.k === 'slide') addSlider(w, o, top);
+      cur = o.b;
+    }
+    const end = w.s1 + w.e1;
+    if (end > cur + 1e-4) wallPiece(w, cur, end, BOT, w.hh);
+    if (w.rm) { const r = wallRect(w, w.s0, w.s1); editBox({ kind: 'wall', id: w.id }, r.x0, 0, r.z0, r.x1, w.hh, r.z1); }
+  }
+  for (const w of gone) { const r = wallRect(w, w.s0, w.s1); editBox({ kind: 'wall', id: w.id, gone: true }, r.x0, 0, r.z0, r.x1, w.hh, r.z1); }
 }
-function addWindow(w, a, b, y0, y1) {                     // two sliding sashes in a white PVC frame
+function addWindow(w, a, b, y0, y1, type = 'slide2') {     // white PVC frame: two sliding sashes, three panels 1·2·1, or one sheet of glass
   const fp = .05, fd = .09;
   wb(w, 'trim', a, b, y0, y0 + fp, -fd / 2, fd / 2); wb(w, 'trim', a, b, y1 - fp, y1, -fd / 2, fd / 2);
   wb(w, 'trim', a, a + fp, y0, y1, -fd / 2, fd / 2); wb(w, 'trim', b - fp, b, y0, y1, -fd / 2, fd / 2);
-  const m = (a + b) / 2, ov = .025;
+  const ov = .025;
+  if (type === 'fixed') { wb(w, 'glass', a + fp, b - fp, y0 + fp, y1 - fp, -.004, .004); return; }
+  if (type === 'slide121') {
+    const q = (b - a) / 4;
+    sash(w, a + fp, a + q + ov, y0 + fp, y1 - fp, .02); sash(w, a + q - ov, b - q + ov, y0 + fp, y1 - fp, -.02); sash(w, b - q - ov, b - fp, y0 + fp, y1 - fp, .02);
+    return;
+  }
+  const m = (a + b) / 2;
   sash(w, a + fp, m + ov, y0 + fp, y1 - fp, -.02); sash(w, m - ov, b - fp, y0 + fp, y1 - fp, .02);
 }
 function sash(w, a, b, y0, y1, off) {
@@ -456,10 +509,11 @@ function addDoor(w, o, top) {                              // hinged leaf; tap t
   let delta = Math.atan2(-od[1], od[0]) - a0;
   while (delta > Math.PI) delta -= 2 * Math.PI;
   while (delta < -Math.PI) delta += 2 * Math.PI;
-  const d = { kind: 'swing', pivot, a0, delta, w, o, across, t: o.open ? 1 : 0, target: o.open ? 1 : 0 };
-  pivot.rotation.y = a0 + delta * .93 * d.t;
+  const t0 = doorState.has(o.key) ? doorState.get(o.key) : (o.open ? 1 : 0);
+  const d = { kind: 'swing', key: o.key, pivot, a0, delta, w, o, across, t: t0, target: t0 };
+  pivot.rotation.y = a0 + delta * .93 * t0 * t0 * (3 - 2 * t0);
   pivot.traverse(m => { m.userData.door = d; });
-  scene.add(pivot); doors.push(d);
+  structGroup.add(pivot); doors.push(d);
 }
 function addSlider(w, o, top) {                            // glass sliding door, living-room side, slides south
   const jd = w.t + .03;
@@ -479,14 +533,15 @@ function addSlider(w, o, top) {                            // glass sliding door
     part(new THREE.BoxGeometry(.022, .44, .024).translate(s * (th / 2 + .024), 1.02, .078), MATS.steel);
     for (const y of [.84, 1.2]) part(new THREE.BoxGeometry(.026, .016, .016).translate(s * (th / 2 + .012), y, .078), MATS.steel);
   }
-  scene.add(g);
-  slider = { kind: 'slide', group: g, z0: o.a - .025, travel: .6, W: Wd, x, t: 0, target: 0 };
+  structGroup.add(g);
+  const t0 = doorState.has('slide') ? doorState.get('slide') : 0;
+  slider = { kind: 'slide', key: 'slide', group: g, z0: o.a - .025, travel: .6, W: Wd, x, t: t0, target: t0 };
+  g.position.z = slider.z0 + slider.travel * t0 * t0 * (3 - 2 * t0);
   g.traverse(m => { m.userData.door = slider; });
   doors.push(slider);
 }
 
 /* ───────── shafts, built-ins, kitchen, bathrooms ───────── */
-for (const [x0, z0, x1, z1] of SHAFTS) { addBox('wall', x0, BOT, z0, x1, H, z1, CAP); colliders.push({ x0, z0, x1, z1 }); solids.push({ x0, z0, x1, z1 }); caps.push([x0, z0, x1, z1]); }
 function cabinet(x0, z0, x1, z1, y0, y1, front, k = 'cab') {
   addBox(k, x0, y0, z0, x1, y1, z1);
   if (y0 < 1) { colliders.push({ x0, z0, x1, z1 }); solids.push({ x0, z0, x1, z1 }); }   // wall units hang above head height
@@ -500,23 +555,23 @@ function cabinet(x0, z0, x1, z1, y0, y1, front, k = 'cab') {
   for (let i = 1; i < n; i++) { const s = s0 + len * i / n; strip(s - .003, s + .003, y0 + .02, y1 - .02); }
   if (y0 <= .01) strip(s0, s1, y0 + .075, y0 + .082);
 }
-for (const c of CABS) cabinet(...c);
-// kitchen run along the west wall: base units, worktop, cooktop, sink, wall units, hood
-cabinet(5.13, 2.19, 5.77, 5.29, 0, .82, '+x', 'base');
-addBox('top', 5.13, .82, 2.19, 5.80, .86, 5.29);
-addBox('dark', 5.27, .86, 2.72, 5.70, .866, 3.24);
-addBox('steel', 5.23, .86, 3.70, 5.69, .866, 4.40);
-addBox('basinIn', 5.27, .866, 3.74, 5.65, .869, 4.36);
-addTo('steel', new THREE.CylinderGeometry(.014, .014, .32, 12).translate(5.2, 1.02, 4.05));
-addTo('steel', new THREE.CylinderGeometry(.011, .011, .2, 12).rotateZ(Math.PI / 2).translate(5.29, 1.17, 4.05));
-cabinet(5.13, 2.19, 5.48, 5.29, 1.45, 2.25, '+x');
-addBox('steel', 5.13, 1.37, 2.66, 5.64, 1.45, 3.28);
-// bathtub (left bath)
-{ const x0 = 1.56, x1 = 3.19, z0 = 2.87, z1 = 3.64, h = .55, r = .08;
-  addBox('ceramic', x0, 0, z0, x1, .12, z1);
-  addBox('ceramic', x0, 0, z0, x1, h, z0 + r); addBox('ceramic', x0, 0, z1 - r, x1, h, z1);
-  addBox('ceramic', x0, 0, z0, x0 + r, h, z1); addBox('ceramic', x1 - r, 0, z0, x1, h, z1);
-  colliders.push({ x0, z0, x1, z1 }); solids.push({ x0, z0, x1, z1 }); }
+function kitchen(K) {                                      // run along the west wall: base units, worktop, induction, sink and faucet, wall units, hood
+  const X = 5.13, z0 = K.c0, z1 = K.c0 + K.len, top = K.h, base = top - .04, ck = z0 + K.cook, sk = z0 + K.sink;
+  cabinet(X, z0, X + K.d - .03, z1, 0, base, '+x', 'base');
+  addBox('top', X, base, z0, X + K.d, top, z1);
+  addBox('dark', X + .14, top, ck - K.cookW / 2, X + K.d - .10, top + .006, ck + K.cookW / 2);
+  addBox('steel', X + .10, top, sk - K.sinkW / 2, X + K.d - .11, top + .006, sk + K.sinkW / 2);
+  addBox('basinIn', X + .14, top + .006, sk - K.sinkW / 2 + .04, X + K.d - .15, top + .009, sk + K.sinkW / 2 - .04);
+  addTo('steel', new THREE.CylinderGeometry(.014, .014, .32, 12).translate(X + .07, top + .16, sk));
+  addTo('steel', new THREE.CylinderGeometry(.011, .011, .2, 12).rotateZ(Math.PI / 2).translate(X + .16, top + .31, sk));
+  cabinet(X, K.u0, X + K.ud, K.u0 + K.ulen, K.uy0, K.uy1, '+x');
+  addBox('steel', X, K.uy0 - .08, ck - .31, X + .51, K.uy0, ck + .31);
+  editBox({ kind: 'counter' }, X, 0, z0, X + K.d, top, z1);
+  editBox({ kind: 'cook' }, X + .12, top, ck - K.cookW / 2, X + K.d - .08, top + .03, ck + K.cookW / 2);
+  editBox({ kind: 'cook' }, X, K.uy0 - .08, ck - .31, X + .51, K.uy0, ck + .31);   // the hood moves with the induction
+  editBox({ kind: 'sink' }, X + .02, top, sk - K.sinkW / 2, X + K.d - .09, top + .4, sk + K.sinkW / 2);
+  editBox({ kind: 'upper' }, X, K.uy0, K.u0, X + K.ud, K.uy1, K.u0 + K.ulen);
+}
 function basin(cx, cz, side) {                             // round wall-hung basin with mirror above
   addTo('ceramic', new THREE.CylinderGeometry(.23, .2, .15, 36).translate(cx, .78, cz));
   addTo('basinIn', new THREE.CircleGeometry(.185, 36).rotateX(-Math.PI / 2).translate(cx, .858, cz));
@@ -536,17 +591,33 @@ function toilet(wx, cz, dir) {                             // tank against the w
   addTo('basinIn', new THREE.CircleGeometry(.13, 28).scale(1.3, 1, 1).rotateX(-Math.PI / 2).translate(bx, .438, cz));
   colliders.push({ x0: Math.min(x0, bx - .27), z0: cz - .22, x1: Math.max(x1, bx + .27), z1: cz + .22 });
 }
-basin(1.81, 4.04, -1); toilet(1.56, 4.84, 1);
-basin(12.02, 6.21, 1); toilet(12.27, 5.47, -1);
-// balcony planter ledge
-addBox('ledge', 8.02, -.05, 11.66, 11.83, .5, 12.26);
-{ const r = { x0: 8.02, z0: 11.66, x1: 11.83, z1: 12.26 }; colliders.push(r); solids.push(r); }
-
 const NOSHADOW = new Set(['glass', 'mirror', 'groove', 'basinIn']);
-for (const [k, list] of Object.entries(batches)) {
-  const m = new THREE.Mesh(mergeGeometries(list), MATS[k]);
-  m.castShadow = !NOSHADOW.has(k); m.receiveShadow = k !== 'glass';
-  scene.add(m);
+function buildStructure() {                                // walls, openings and fittings; runs again after every edit
+  for (const d of doors) doorState.set(d.key, d.target);
+  for (const g of [structGroup, editGroup]) { g.traverse(o => { if (o.geometry) o.geometry.dispose(); }); g.clear(); }
+  colliders.length = solids.length = caps.length = doors.length = 0; batches = {}; slider = null;
+  buildWalls();
+  for (const [x0, z0, x1, z1] of SHAFTS) { addBox('wall', x0, BOT, z0, x1, H, z1, CAP); colliders.push({ x0, z0, x1, z1 }); solids.push({ x0, z0, x1, z1 }); caps.push([x0, z0, x1, z1]); }
+  for (const c of CABS) cabinet(...c);
+  kitchen(ARCH.k);
+  { const x0 = 1.56, x1 = 3.19, z0 = 2.87, z1 = 3.64, h = .55, r = .08;   // bathtub (left bath)
+    addBox('ceramic', x0, 0, z0, x1, .12, z1);
+    addBox('ceramic', x0, 0, z0, x1, h, z0 + r); addBox('ceramic', x0, 0, z1 - r, x1, h, z1);
+    addBox('ceramic', x0, 0, z0, x0 + r, h, z1); addBox('ceramic', x1 - r, 0, z0, x1, h, z1);
+    colliders.push({ x0, z0, x1, z1 }); solids.push({ x0, z0, x1, z1 }); }
+  basin(1.81, 4.04, -1); toilet(1.56, 4.84, 1);
+  basin(12.02, 6.21, 1); toilet(12.27, 5.47, -1);
+  addBox('ledge', 8.02, -.05, 11.66, 11.83, .5, 12.26);    // balcony planter ledge
+  { const r = { x0: 8.02, z0: 11.66, x1: 11.83, z1: 12.26 }; colliders.push(r); solids.push(r); }
+  for (const [k, list] of Object.entries(batches)) {
+    const m = new THREE.Mesh(mergeGeometries(list), MATS[k]);
+    m.castShadow = !NOSHADOW.has(k); m.receiveShadow = k !== 'glass';
+    structGroup.add(m);
+  }
+  capMesh.geometry.dispose();
+  capMesh.geometry = mergeGeometries(caps.map(([x0, z0, x1, z1]) => new THREE.PlaneGeometry(x1 - x0 + .01, z1 - z0 + .01).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, CUT + .002, (z0 + z1) / 2)));
+  tDoor.setAttribute('aria-pressed', String(!!(slider && slider.target)));
+  markEdit();
 }
 
 /* ───────── floors, slab, ceiling, ground ───────── */
@@ -570,8 +641,9 @@ ceiling.visible = false; scene.add(ceiling);
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(90, 90).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: .16 }));
 ground.position.set(CX, BOT - .005, CZ); ground.receiveShadow = true; scene.add(ground);
 // section caps sit just above the cut plane (their material is never clipped), so no wall edges show through
-const capMesh = new THREE.Mesh(mergeGeometries(caps.map(([x0, z0, x1, z1]) => new THREE.PlaneGeometry(x1 - x0 + .01, z1 - z0 + .01).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, CUT + .002, (z0 + z1) / 2))), new THREE.MeshBasicMaterial({ color: 0x3d4147, toneMapped: false }));
+const capMesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: 0x3d4147, toneMapped: false }));
 capMesh.visible = false; scene.add(capMesh);
+buildStructure();
 
 /* ───────── camera, views ───────── */
 const camera = new THREE.PerspectiveCamera(45, 1, .1, 300);
@@ -776,12 +848,13 @@ function updateMeasures() {
   mpend.hidden = !show;
 }
 function updateHint() {
-  hint.textContent = measureOn
+  hint.textContent = editOn ? (edSel ? 'Change it below, or tap something else' : 'Tap the kitchen, a window or a short wall')
+    : measureOn
     ? (pending ? 'Now tap the end point' : 'Tap a start point, then the end point')
     : selected ? 'Drag the box to move it'
     : mode === 'walk' ? 'Stick to move · drag to look' : 'Drag to rotate · pinch to zoom · tap a door';
 }
-function setMeasure(on) { measureOn = on; pending = null; tMeasure.setAttribute('aria-pressed', String(on)); updateHint(); }
+function setMeasure(on) { measureOn = on; pending = null; tMeasure.setAttribute('aria-pressed', String(on)); if (on && editOn) setEdit(false); updateHint(); }
 tMeasure.addEventListener('click', () => setMeasure(!measureOn));
 tClear.addEventListener('click', clearMeasures);
 addEventListener('keydown', e => { if (e.key === 'Escape' && pending) { pending = null; updateHint(); } });
@@ -868,7 +941,7 @@ const shown = o => { for (; o; o = o.parent) if (!o.visible) return false; retur
 let tap = null;
 canvas.addEventListener('pointerdown', e => {
   tap = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId };
-  if (!measureOn && !drag) {                               // grabbing a furniture box drags it instead of the view
+  if (!measureOn && !drag && !editOn) {                    // grabbing a furniture box drags it instead of the view
     const hit = pick(e.clientX, e.clientY), f = hit && hit.object.userData.furn;
     if (f) {
       const y = hit.point.y, p = floorPoint(e.clientX, e.clientY, y);    // drag in the plane of the grabbed point
@@ -897,6 +970,11 @@ canvas.addEventListener('pointerup', e => {
   const moved = Math.hypot(e.clientX - tap.x, e.clientY - tap.y), dur = performance.now() - tap.t; tap = null;
   if (moved > 8 || dur > 450) return;
   const hit = pick(e.clientX, e.clientY);
+  if (editOn) {                                            // edit mode: tap the kitchen, a window or a short wall
+    const ed = hit && hit.object.userData.edit;
+    if (ed) { edSel = { kind: ed.kind, id: ed.id }; markEdit(); renderEdit(); updateHint(); requestAnimationFrame(revealEdit); } else closeEdit();
+    return;
+  }
   if (measureOn) {                                         // first tap starts, second tap finishes a measurement
     if (!hit) return;
     const pt = measurePoint(hit);
@@ -929,9 +1007,6 @@ const endJoy = e => { if (e.pointerId !== joy.id) return; joy.id = null; joy.x =
 joyEl.addEventListener('pointerup', endJoy); joyEl.addEventListener('pointercancel', endJoy);
 
 /* ───────── furniture: product-sized boxes you drag into place ───────── */
-const ST = (() => { try { const s = window.localStorage; s.setItem('h3', '1'); s.removeItem('h3'); return s; } catch (_) { return null; } })();
-const load = (k, d) => { try { const v = ST && ST.getItem(k); return v ? JSON.parse(v) : d; } catch (_) { return d; } };
-const store = (k, v) => { try { if (ST) ST.setItem(k, JSON.stringify(v)); } catch (_) {} };
 const inClaude = () => !!window.claude;                   // pages inside claude.ai can't reach other sites
 const cm = m => Math.round(m * 1000) / 10;
 const TEST_URL = 'https://trdst.com/products/usm-haller-3x2-modular-metal-sideboard-with-3-bottom-doors-1-1-1-pannel-w-750-750-750-xd350xh-350-175';
@@ -1080,11 +1155,135 @@ $('#sX').addEventListener('click', () => select(null));
 
 /* sheets */
 const shade = $('#shade'), fsheet = $('#fsheet'), psheet = $('#psheet');
-const openSheet = s => { shade.hidden = false; s.hidden = false; };
-const closeSheets = () => { shade.hidden = fsheet.hidden = psheet.hidden = true; };
+const openSheet = s => { closeEdit(); shade.hidden = false; s.hidden = false; };
+const closeSheets = () => { shade.hidden = fsheet.hidden = psheet.hidden = true; closeEdit(); };
 let toastTimer = 0;
 function toast(text) { const t = $('#toast'); t.textContent = text; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 5000); }
 $('#toast').addEventListener('click', () => { $('#toast').hidden = true; });
+
+/* ───────── edit mode: the kitchen run, windows and short walls ───────── */
+const esheet = $('#esheet'), eTitle = $('#eTitle'), eNote = $('#eNote'), eBody = $('#eBody'), tEdit = $('#tEdit');
+function sameSel(a, b) { return !!a && !!b && a.kind === b.kind && (a.id || '') === (b.id || ''); }
+function markEdit() { for (const m of editGroup.children) m.material = m.userData.edit.gone ? EDIT_GONE : sameSel(m.userData.edit, edSel) ? EDIT_ON : EDIT_MAT; }
+function revealEdit() {                                    // pan so the selected piece sits above the edit sheet
+  if (!edSel || mode === 'walk' || esheet.hidden) return;
+  const m = editGroup.children.find(o => sameSel(o.userData.edit, edSel)); if (!m) return;
+  m.geometry.computeBoundingBox();
+  const P = m.geometry.boundingBox.getCenter(new THREE.Vector3()), v = P.clone().project(camera);
+  const sy = (1 - v.y) / 2 * innerHeight, room = innerHeight - esheet.offsetHeight, goal = Math.max(140, room * .55);
+  if (sy > 110 && sy < room - 30) return;
+  const per = 2 * camera.position.distanceTo(P) * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / innerHeight;
+  const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1), d = up.multiplyScalar(-(sy - goal) * per);
+  flyTo({ p: camera.position.clone().add(d), t: controls.target.clone().add(d) }, 450);
+}
+function closeEdit() { if (esheet) esheet.hidden = true; edSel = null; markEdit(); if (editOn) updateHint(); }
+function setEdit(on) {
+  editOn = on; tEdit.setAttribute('aria-pressed', String(on)); editGroup.visible = on;
+  if (on) { setMeasure(false); select(null); closeSheets(); } else closeEdit();
+  updateHint();
+}
+tEdit.addEventListener('click', () => setEdit(!editOn));
+const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
+const WALL_IN = .11;                                       // inner face of the kitchen window wall
+function fitKitchen(K) {                                   // keep every part on the run and in a sensible range
+  const lo = WALL_IN, hi = 5.29;
+  K.len = clamp(K.len, .6, hi - lo); K.c0 = clamp(K.c0, lo, hi - K.len);
+  K.d = clamp(K.d, .4, 1); K.h = clamp(K.h, .7, 1);
+  K.ulen = clamp(K.ulen, .3, hi - lo); K.u0 = clamp(K.u0, lo, hi - K.ulen); K.ud = clamp(K.ud, .25, .5);
+  K.uy1 = clamp(K.uy1, 1.5, H); K.uy0 = clamp(K.uy0, K.h + .3, K.uy1 - .3);
+  K.sinkW = clamp(K.sinkW, .35, Math.min(1.2, K.len)); K.sink = clamp(K.sink, K.sinkW / 2, K.len - K.sinkW / 2);
+  K.cookW = clamp(K.cookW, .3, Math.min(.9, K.len)); K.cook = clamp(K.cook, K.cookW / 2, K.len - K.cookW / 2);
+}
+const KEDIT = {                                            // title, note, fields: [label, key, shown as, saved as]
+  counter: ['Kitchen counter', 'Along the wall, measured from the kitchen window wall.', [['From window wall', 'c0', -WALL_IN], ['Length', 'len'], ['Depth', 'd'], ['Height', 'h']], ['c0', 'len', 'd', 'h']],
+  upper: ['Upper cabinets', 'Along the wall, measured from the kitchen window wall. Heights from the floor.', [['From window wall', 'u0', -WALL_IN], ['Length', 'ulen'], ['Depth', 'ud'], ['Bottom', 'uy0'], ['Top', 'uy1']], ['u0', 'ulen', 'ud', 'uy0', 'uy1']],
+  sink: ['Sink and faucet', 'Position is the centre, from the start of the counter.', [['Position', 'sink'], ['Width', 'sinkW']], ['sink', 'sinkW']],
+  cook: ['Induction and hood', 'Position is the centre, from the start of the counter.', [['Position', 'cook'], ['Width', 'cookW']], ['cook', 'cookW']],
+};
+function winInfo(id) {                                     // a window, its saved edits, and how far it may grow along its wall
+  WALLS.forEach((o, i) => o.i = i);
+  for (const o of WALLS) for (const op of o.ops || []) {
+    if (op.id !== id) continue;
+    const w = wallInfo(o, o.i), cur = { a: op.a, b: op.b, s: op.s, t: op.t, type: 'slide2', ...(ARCH.win[id] || {}) }, mid = (cur.a + cur.b) / 2;
+    let lo = w.s0 + .05, hi = w.s1 - .05;
+    for (const q of w.ops) if (q.id !== id) { if (q.b <= mid) lo = Math.max(lo, q.b + .1); else hi = Math.min(hi, q.a - .1); }
+    for (const p of WALLS) {                               // walls that meet this one stop the window too
+      if (p === o || (p.id && ARCH.gone.includes(p.id))) continue;
+      const v = wallInfo(p, 0); if (v.horiz === w.horiz) continue;
+      const touches = [v.s0, v.s1].some(e => Math.abs(e - w.c) < w.t / 2 + .02);
+      if (!touches || v.c < w.s0 - .01 || v.c > w.s1 + .01) continue;
+      if (v.c <= mid) lo = Math.max(lo, v.c + v.t / 2 + .05); else hi = Math.min(hi, v.c - v.t / 2 - .05);
+    }
+    return { op, w, cur, lo, hi, hh: w.hh };
+  }
+  return null;
+}
+function setWin(id, key, val) {
+  const inf = winInfo(id); if (!inf) return;
+  let { a, b, s, t, type } = inf.cur;
+  const home = (inf.op.a + inf.op.b) / 2;
+  if (key === 'type') type = val;
+  else if (key === 'w') { const c = (a + b) / 2, half = Math.max(.2, val / 2); a = c - half; b = c + half; }
+  else if (key === 'off') { const half = (b - a) / 2; a = home + val - half; b = home + val + half; }
+  else if (key === 's') s = val; else if (key === 't') t = val;
+  else if (key === 'full') { s = 0; t = inf.hh; }
+  else if (key === 'wide') { a = inf.lo; b = inf.hi; }
+  const span = Math.min(b - a, inf.hi - inf.lo);
+  if (a < inf.lo) { a = inf.lo; b = a + span; }
+  if (b > inf.hi) { b = inf.hi; a = b - span; }
+  t = clamp(t, .4, inf.hh); s = clamp(s, 0, t - .3);
+  ARCH.win[id] = { a, b, s, t, type };
+  saveArch(); buildStructure(); renderEdit();
+}
+function stepRow(label, cmVal, onSet, step = 5) {          // label  −  [value] cm  +
+  const row = document.createElement('div'); row.className = 'erow';
+  const lb = document.createElement('span'), minus = document.createElement('button'), inp = document.createElement('input'), plus = document.createElement('button');
+  lb.textContent = `${label} (cm)`; minus.textContent = '−'; plus.textContent = '+';
+  minus.setAttribute('aria-label', `${label} less`); plus.setAttribute('aria-label', `${label} more`);
+  inp.type = 'number'; inp.inputMode = 'decimal'; inp.step = '1'; inp.value = String(Math.round(cmVal * 10) / 10); inp.setAttribute('aria-label', label);
+  minus.addEventListener('click', () => onSet(+inp.value - step));
+  plus.addEventListener('click', () => onSet(+inp.value + step));
+  inp.addEventListener('change', () => { if (inp.value !== '' && isFinite(+inp.value)) onSet(+inp.value); });
+  row.append(lb, minus, inp, plus); eBody.append(row);
+}
+function actionRow(items) {
+  const row = document.createElement('div'); row.className = 'row';
+  for (const [label, fn, alt] of items) { const b = document.createElement('button'); b.className = alt ? 'btn alt' : 'btn'; b.textContent = label; b.addEventListener('click', fn); row.append(b); }
+  eBody.append(row);
+}
+function renderEdit() {
+  if (!edSel) { esheet.hidden = true; return; }
+  eBody.textContent = '';
+  const k = edSel.kind;
+  if (KEDIT[k]) {
+    const [title, note, fields, keys] = KEDIT[k], K = ARCH.k;
+    eTitle.textContent = title; eNote.textContent = note;
+    for (const [label, key, shift = 0] of fields) stepRow(label, (K[key] + shift) * 100, v => { K[key] = v / 100 - shift; fitKitchen(K); saveArch(); buildStructure(); renderEdit(); });
+    actionRow([['Reset', () => { for (const key of keys) K[key] = KDEF[key]; fitKitchen(K); saveArch(); buildStructure(); renderEdit(); }, true]]);
+  } else if (k === 'win') {
+    const inf = winInfo(edSel.id); if (!inf) { closeEdit(); return; }
+    const c = inf.cur, home = (inf.op.a + inf.op.b) / 2;
+    eTitle.textContent = 'Window'; eNote.textContent = 'Sill and head are heights from the floor. A living-room front is often floor-to-ceiling glass.';
+    const chips = document.createElement('div'); chips.className = 'chips';
+    chipRow(chips, [['2 sliding', 'slide2'], ['3 panels 1·2·1', 'slide121'], ['Single glass', 'fixed']], c.type, v => setWin(edSel.id, 'type', v));
+    eBody.append(chips);
+    stepRow('Width', (c.b - c.a) * 100, v => setWin(edSel.id, 'w', v / 100));
+    stepRow('Move along wall', ((c.a + c.b) / 2 - home) * 100, v => setWin(edSel.id, 'off', v / 100));
+    stepRow('Sill', c.s * 100, v => setWin(edSel.id, 's', v / 100));
+    stepRow('Head', c.t * 100, v => setWin(edSel.id, 't', v / 100));
+    actionRow([['Floor to ceiling', () => setWin(edSel.id, 'full')], ['Full width', () => setWin(edSel.id, 'wide'), true],
+      ['Reset', () => { delete ARCH.win[edSel.id]; saveArch(); buildStructure(); renderEdit(); }, true]]);
+  } else if (k === 'wall') {
+    const gone = ARCH.gone.includes(edSel.id);
+    eTitle.textContent = gone ? 'Removed wall' : 'Short wall';
+    eNote.textContent = gone ? 'This short wall is removed. Restore it to bring it back.' : 'Not a main wall: a short stub left from the old balcony wall, or a cabinet end. You can remove it.';
+    actionRow([[gone ? 'Restore wall' : 'Remove wall', () => {
+      const i = ARCH.gone.indexOf(edSel.id); if (i < 0) ARCH.gone.push(edSel.id); else ARCH.gone.splice(i, 1);
+      saveArch(); buildStructure(); renderEdit();
+    }]]);
+  }
+  esheet.hidden = false;                                   // no shade: the model stays visible above the sheet
+}
 shade.addEventListener('click', closeSheets);
 for (const b of document.querySelectorAll('[data-close]')) b.addEventListener('click', closeSheets);
 $('#tFurn').addEventListener('click', () => { renderList(); openSheet(fsheet); });
@@ -1358,6 +1557,7 @@ function framedFurn() {                                    // where each box sit
 shutter.addEventListener('click', () => {                  // render just the framed part, at photo size
   const v = walkView(), fr = v.fr, pw = fr.portrait ? 960 : 1280, ph = fr.portrait ? 1280 : 960;
   const keep = selected; if (keep) { selected = null; highlight(); }
+  const eg = editGroup.visible; editGroup.visible = false;
   const pr = renderer.getPixelRatio();
   renderer.setPixelRatio(1); renderer.setSize(pw, ph, false);
   camera.aspect = v.W / v.fullH; camera.fov = v.fov;
@@ -1367,6 +1567,7 @@ shutter.addEventListener('click', () => {                  // render just the fr
   const boxes = framedFurn();
   renderer.setPixelRatio(pr); resize();
   if (keep) { selected = keep; highlight(); }
+  editGroup.visible = eg;
   flashEl.style.transition = 'none'; flashEl.style.opacity = '.85';
   requestAnimationFrame(() => { flashEl.style.transition = 'opacity .45s ease-out'; flashEl.style.opacity = '0'; });
   openPhoto({ url, boxes, ar: fr.portrait ? '3:4' : '4:3', result: '' });
@@ -1515,7 +1716,7 @@ renderer.setAnimationLoop(() => {
   renderer.render(scene, camera);
   if (loadEl) { loadEl.remove(); loadEl = null; }
 });
-window.__home = { setMode, toggleDoor: () => toggleDoor(slider), walk, camera, controls, applyCut, setMeasure, MEAS, furn: () => FURN, select, buildPrompt, shot: () => shot, parseDims };
+window.__home = { setEdit, ARCH, buildStructure, editGroup, setMode, toggleDoor: () => toggleDoor(slider), walk, camera, controls, applyCut, setMeasure, MEAS, furn: () => FURN, select, buildPrompt, shot: () => shot, parseDims };
 }
 </script>
 </body>
