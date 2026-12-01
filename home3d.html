@@ -98,6 +98,10 @@ body.walk #selbar{top:calc(max(14px,env(safe-area-inset-top)) + 96px)}
 .file{display:inline-flex;align-items:center;height:44px;padding:0 14px;border-radius:12px;background:var(--card2);font-weight:600;font-size:15px;cursor:pointer}
 .shot{border-radius:12px;overflow:hidden;background:#111}
 .shot img{display:block;width:100%}
+.refs{display:flex;gap:8px;overflow-x:auto}
+.refs figure{margin:0;flex:none;display:grid;gap:4px;width:96px}
+.refs img{width:96px;height:72px;object-fit:contain;border-radius:10px;background:#fff;box-shadow:inset 0 0 0 1px var(--line)}
+.refs figcaption{font-size:11px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{height:36px;padding:0 12px;border-radius:999px;background:var(--card2);font-size:14px;font-weight:500}
 .chip[aria-pressed=true]{background:var(--on);color:var(--onInk)}
@@ -154,6 +158,7 @@ body.walk #selbar{top:calc(max(14px,env(safe-area-inset-top)) + 96px)}
   <div class="hd"><h2>Photo</h2><button class="x" data-close aria-label="Close">×</button></div>
   <div class="shot"><img id="pImg" alt="Camera view"></div>
   <p id="pInfo" class="note"></p>
+  <div id="pRefs" class="refs" hidden></div>
   <p class="lbl">Mood</p><div id="pStyles" class="chips"></div>
   <p class="lbl">Model</p><div id="pModels" class="chips"></div>
   <p id="pMsg" class="note"></p>
@@ -916,9 +921,12 @@ const store = (k, v) => { try { if (ST) ST.setItem(k, JSON.stringify(v)); } catc
 const inClaude = () => !!window.claude;                   // pages inside claude.ai can't reach other sites
 const cm = m => Math.round(m * 1000) / 10;
 const TEST_URL = 'https://trdst.com/products/usm-haller-3x2-modular-metal-sideboard-with-3-bottom-doors-1-1-1-pannel-w-750-750-750-xd350xh-350-175';
-const DEFAULT_FURN = [{ id: 'usm', name: 'USM Haller 3x2 sideboard', url: TEST_URL, w: 2.27, d: .37, h: .56, color: '#c9ccc9', colorName: 'light grey (RAL 7035) panels with a chrome frame',
+const USM_BUILD = { bays: 3, tiers: [35, 17.5],
+  design: 'A USM Haller modular sideboard: chrome-plated steel tubes joined by chrome ball connectors frame every compartment, 3 bays wide and 2 tiers high, on small levelling feet. The lower tier is 35 cm tall with three drop-down doors, each with a small round chrome lock at its top centre. The upper tier is a shallower 17.5 cm row, one compartment per bay, finished exactly as in its photo. Flat, smooth powder-coated panels.' };
+const DEFAULT_FURN = [{ id: 'usm', name: 'USM Haller 3x2 sideboard', url: TEST_URL, w: 2.27, d: .37, h: .56, color: '#c9ccc9', colorName: 'light grey (RAL 7035) panels with a chrome frame', ...USM_BUILD,
   img: 'https://trdst.com/media/s/files/1/0757/8317/6537/files/main_20221208190738.jpg?width=1200', placed: true, x: 3.505, z: 8.3, rot: 1 }];
 let FURN = load('home3d.furn', null) || DEFAULT_FURN.map(o => ({ ...o }));
+for (const f of FURN) if (f.id === 'usm' && f.url === TEST_URL && !f.design) Object.assign(f, USM_BUILD);   // saved before bays and tiers existed
 let selected = null, drag = null;
 const furnGroup = new THREE.Group(); scene.add(furnGroup);
 const selbar = $('#selbar');
@@ -927,6 +935,21 @@ const placedFurn = () => FURN.filter(f => f.placed);
 const fRect = f => { const hx = (f.rot % 2 ? f.d : f.w) / 2, hz = (f.rot % 2 ? f.w : f.d) / 2; return { x0: f.x - hx, x1: f.x + hx, z0: f.z - hz, z1: f.z + hz }; };
 function allSolids() { const p = placedFurn(); return p.length ? solids.concat(p.map(fRect)) : solids; }
 function placeMesh(f) { if (f.mesh) { f.mesh.position.set(f.x, floorAt(f.x, f.z) + f.h / 2 + .002, f.z); f.mesh.rotation.y = f.rot * Math.PI / 2; } }
+function seamGeometry(f) {                                 // dark seams where a piece's bays and tiers meet, plus its feet, so renders show how it's built
+  const bays = Math.max(1, Math.min(12, Math.round(f.bays || 1)));
+  let tiers = (f.tiers || []).map(t => +t / 100).filter(t => t > 0);
+  const tot = tiers.reduce((a, b) => a + b, 0);
+  if (tot > f.h) tiers = tiers.map(t => t * f.h / tot);
+  const legs = tot && tot < f.h ? f.h - tot : 0;
+  if (tiers.length < 2 && bays < 2 && legs < .01) return null;
+  const s = .014, z = f.d / 2 + .002, x = f.w / 2 + .002, y0 = -f.h / 2 + legs, g = [];
+  const side = (y, h) => { for (const sx of [-x, x]) g.push(new THREE.PlaneGeometry(f.d, h).rotateY(Math.PI / 2).translate(sx, y, 0)); };
+  if (legs >= .01) { g.push(new THREE.PlaneGeometry(f.w, legs).translate(0, -f.h / 2 + legs / 2, z)); side(-f.h / 2 + legs / 2, legs); }
+  let y = y0;
+  for (let i = 0; i < tiers.length - 1; i++) { y += tiers[i]; g.push(new THREE.PlaneGeometry(f.w, s).translate(0, y, z)); side(y, s); }
+  for (let i = 1; i < bays; i++) g.push(new THREE.PlaneGeometry(s, f.h / 2 - y0).translate(-f.w / 2 + i * f.w / bays, (y0 + f.h / 2) / 2, z));
+  return mergeGeometries(g);
+}
 function buildFurn() {
   for (const m of [...furnGroup.children]) { m.traverse(o => { o.geometry.dispose(); o.material.dispose(); }); furnGroup.remove(m); }
   for (const f of FURN) {
@@ -936,6 +959,11 @@ function buildFurn() {
     const edge = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), new THREE.LineBasicMaterial({ color: 0x2a2d32, transparent: true, opacity: .6 }));
     edge.raycast = () => {};
     mesh.add(edge); mesh.castShadow = mesh.receiveShadow = true; mesh.userData.furn = f; f.mesh = mesh;
+    const sg = seamGeometry(f);
+    if (sg) {
+      const seam = new THREE.Mesh(sg, new THREE.MeshStandardMaterial({ color: new THREE.Color(f.color).multiplyScalar(.42), roughness: .6, side: THREE.DoubleSide }));
+      seam.raycast = () => {}; seam.receiveShadow = true; mesh.add(seam);
+    }
     furnGroup.add(mesh); placeMesh(f);
   }
   if (cutOn && mode !== 'walk') applyCut(true);
@@ -1026,12 +1054,15 @@ function renderList() {
 function parseDims(t) {                                    // "W(750+750+750)XD350XH(350+175)", "227 x 37 x 56 cm", …
   t = String(t).replace(/[×✕✖*]/g, 'x');
   const sum = s => s.split('+').reduce((a, b) => a + (parseFloat(b) || 0), 0);
-  let v = null, unit = '', m = t.match(/W\s*\(?([\d.+\s]+)\)?\s*x\s*D\s*\(?([\d.+\s]+)\)?\s*x\s*H\s*\(?([\d.+\s]+)\)?\s*(mm|cm)?/i);
-  if (m) { v = [sum(m[1]), sum(m[2]), sum(m[3])]; unit = m[4] || ''; }
+  let v = null, unit = '', parts = null, m = t.match(/W\s*\(?([\d.+\s]+)\)?\s*x\s*D\s*\(?([\d.+\s]+)\)?\s*x\s*H\s*\(?([\d.+\s]+)\)?\s*(mm|cm)?/i);
+  if (m) { v = [sum(m[1]), sum(m[2]), sum(m[3])]; unit = m[4] || ''; parts = [m[1], m[3]].map(s => s.split('+').map(n => parseFloat(n) || 0)); }
   else if ((m = t.match(/(\d+(?:\.\d+)?)\s*(?:mm|cm)?\s*x\s*(\d+(?:\.\d+)?)\s*(?:mm|cm)?\s*x\s*(\d+(?:\.\d+)?)\s*(mm|cm)?/i))) { v = [+m[1], +m[2], +m[3]]; unit = m[4] || ''; }
   if (!v || v.some(n => !(n > 0))) return null;
   const k = (unit || (Math.max(...v) > 300 ? 'mm' : 'cm')).toLowerCase() === 'mm' ? .001 : .01;
-  return { w: v[0] * k, d: v[1] * k, h: v[2] * k };
+  const out = { w: v[0] * k, d: v[1] * k, h: v[2] * k };
+  if (parts && parts[0].length > 1) out.bays = parts[0].length;               // "W(750+750+750)": three bays
+  if (parts && parts[1].length > 1) out.tiers = parts[1].map(n => Math.round(n * k * 1000) / 10);   // "H(350+175)": tiers in cm, bottom first
+  return out;
 }
 async function fromShopify(url) {                          // most shops: /products/<handle>.js is public JSON
   const u = new URL(url), m = u.pathname.match(/\/products\/([^/?#]+)/);
@@ -1085,16 +1116,20 @@ async function fromOpenAI(url, key, shopText) {            // a small OpenAI mod
   if (!text) return null;
   const prompt = `Below is the text of a furniture product page (${url}).
 Reply with ONLY one JSON object and nothing else:
-{"name": "brand and product name in English", "width_cm": 0, "depth_cm": 0, "height_cm": 0, "color_name": "default colour and finish in English", "color_hex": "#rrggbb", "image_url": "absolute https URL of the main product photo, or empty"}
+{"name": "brand and product name in English", "width_cm": 0, "depth_cm": 0, "height_cm": 0, "color_name": "default colour and finish in English", "color_hex": "#rrggbb", "image_url": "absolute https URL of the main product photo, or empty", "bays": 1, "tiers_cm": [], "design": "what it looks like"}
 Sizes are the overall outside dimensions of the item as sold in its default option: width is the longest side seen from the front, depth is front to back, height is floor to top. If the page gives module or inner sizes plus an overall size, use the overall size. Convert mm to cm. Use 0 for a size the page doesn't give.
+bays: how many equal sections it is divided into across the front (1 if it isn't divided). tiers_cm: the heights in cm of its stacked rows from bottom to top, not counting legs or feet (empty if it has no stacked rows).
+design: one or two plain sentences on what it looks like as sold: its form, bays and tiers, what fills each tier (doors, drawers, open shelves, glass), handles or other hardware, frame, base or legs, and materials. Only state what the page says or clearly implies.
 
 ${text}`;
   const j = await openai('/v1/responses', key, { model: TEXT_MODEL, input: prompt });
   const txt = j.output_text || (j.output || []).flatMap(o => o.content || []).map(c => c.text || '').join('');
   const o = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1));
   const n = v => (+v > 0 ? +v / 100 : 0);
+  const bays = Math.round(+o.bays), tiers = Array.isArray(o.tiers_cm) ? o.tiers_cm.map(Number).filter(t => t > 0) : [];
   return { name: String(o.name || ''), w: n(o.width_cm), d: n(o.depth_cm), h: n(o.height_cm), color: /^#[0-9a-f]{6}$/i.test(o.color_hex || '') ? o.color_hex : '', colorName: String(o.color_name || ''),
-    img: (page && page.img) || (/^https:\/\//.test(o.image_url || '') ? o.image_url : '') };
+    img: (page && page.img) || (/^https:\/\//.test(o.image_url || '') ? o.image_url : ''),
+    bays: bays > 1 && bays <= 12 ? bays : 0, tiers: tiers.length > 1 && tiers.length <= 8 ? tiers : 0, design: String(o.design || '').slice(0, 400) };
 }
 fImport.addEventListener('click', async () => {
   const url = fUrl.value.trim();
@@ -1115,7 +1150,7 @@ fImport.addEventListener('click', async () => {
     if (info.name) fName.value = info.name;
     if (info.w) { fW.value = cm(info.w); fD.value = cm(info.d); fH.value = cm(info.h); }
     if (info.color) fC.value = info.color;
-    form.img = info.img || ''; form.colorName = info.colorName || '';
+    form.img = info.img || ''; form.colorName = info.colorName || ''; form.design = info.design || ''; form.bays = info.bays || 0; form.tiers = info.tiers || [];
     fImgNote.textContent = info.img ? 'Photo found on the page' : IMG_NOTE;
     fMsg.textContent = !info.w ? 'Found the product but not its size. Enter W, D and H.'
       : info.from === 'shop' ? 'Size taken from the product title (may be the inner size). Check it, then add it.' : 'Size read from the product page. Check it, then add it.';
@@ -1152,7 +1187,8 @@ $('#fAdd').addEventListener('click', () => {
   const w = +fW.value / 100, d = +fD.value / 100, h = +fH.value / 100;
   if (!(w >= .05 && d >= .05 && h >= .02 && w <= 8 && d <= 8 && h <= 2.3)) { fMsg.textContent = 'Enter W, D and H in centimetres.'; return; }
   const p = spawnPoint();
-  const f = { id: Date.now().toString(36), name: fName.value.trim() || 'Furniture', url: form.url || '', w, d, h, color: fC.value, colorName: form.colorName || '', img: form.img || '', placed: true, x: p.x, z: p.z, rot: mode === 'walk' ? facingRot() : 0 };
+  const f = { id: Date.now().toString(36), name: fName.value.trim() || 'Furniture', url: form.url || '', w, d, h, color: fC.value, colorName: form.colorName || '', img: form.img || '',
+    design: form.design || '', bays: form.bays || 0, tiers: form.tiers || [], placed: true, x: p.x, z: p.z, rot: mode === 'walk' ? facingRot() : 0 };
   settle(f); FURN.push(f); buildFurn(); saveFurn(); select(f); closeSheets();
   form = {}; fUrl.value = fName.value = fW.value = fD.value = fH.value = ''; fMsg.textContent = ''; fImgNote.textContent = IMG_NOTE;
 });
@@ -1271,6 +1307,13 @@ function renderChips() {
 function openPhoto(s) {
   shot = s; pImg.src = s.url; pFlip.hidden = pSave.hidden = true; pGen.textContent = 'Generate photo';
   pInfo.textContent = s.boxes.length ? `In the frame: ${s.boxes.map(b => b.f.name).join(', ')}` : 'No furniture in the frame. The AI will style the room on its own.';
+  const pRefs = $('#pRefs'); pRefs.textContent = '';             // the product photos the AI copies, so a wrong one is easy to spot
+  for (const b of s.boxes) {
+    if (!b.ref || !canShow(b.f.img)) continue;
+    const fig = document.createElement('figure'), im = document.createElement('img'), cap = document.createElement('figcaption');
+    im.src = b.f.img; im.alt = ''; cap.textContent = b.f.name; fig.append(im, cap); pRefs.append(fig);
+  }
+  pRefs.hidden = !pRefs.children.length;
   renderChips(); aiSetup.hidden = true; pMsg.textContent = '';
   if (inClaude()) noteWithLink(pMsg, BLOCKED);
   else if (!getKey() || !getRelay()) showSetup(pMsg, 'Set up OpenAI once: your API key and relay URL.');
@@ -1293,13 +1336,19 @@ async function imageInput(src) {                           // product photo as a
 }
 function buildPrompt(s) {
   const st = (STYLES.find(x => x[0] === pcfg.style) || STYLES[0])[1];
-  const boxes = s.boxes.map((b, i) => `- Box ${i + 1}: ${cm(b.f.w)} × ${cm(b.f.d)} × ${cm(b.f.h)} cm (width × depth × height), spanning ${b.x0}–${b.x1}% from the left and ${b.y0}–${b.y1}% from the top of IMAGE 1; its front ${b.facing}. It is ${b.f.name}${b.f.colorName ? ` in ${b.f.colorName}` : ''}${b.ref ? `, shown in IMAGE ${b.ref}` : ''}.`);
+  const boxes = s.boxes.map((b, i) => {
+    const f = b.f, tiers = (f.tiers || []).filter(t => t > 0), bays = f.bays > 1 ? f.bays : 0, legs = tiers.length && tiers.reduce((a, t) => a + t, 0) <= cm(f.h) - 1;
+    const build = [bays && `${bays} bays wide`, tiers.length > 1 && `${tiers.length} tiers high (${tiers.map(t => `${t} cm`).join(' + ')}, bottom first)`].filter(Boolean).join(' and ');
+    return `- Box ${i + 1}: ${cm(f.w)} × ${cm(f.d)} × ${cm(f.h)} cm (width × depth × height), spanning ${b.x0}–${b.x1}% from the left and ${b.y0}–${b.y1}% from the top of IMAGE 1; its front ${b.facing}. `
+      + `It is ${f.name}${f.colorName ? ` in ${f.colorName}` : ''}${build ? `, ${build}; the dark lines on the box mark where its bays and tiers meet${legs ? ' and the dark band along the bottom is the gap under it' : ''}` : ''}.`
+      + `${f.design ? ` ${f.design}` : ''}${b.ref ? ` IMAGE ${b.ref} is its product photo.` : ''}`;
+  });
   return [
     'You are an interior photographer and stylist.',
     'IMAGE 1 is a plain 3D layout render of a real apartment, taken from the exact camera position, height and lens of the photo I want. It shows the true walls, ceiling, window and door openings, and floor.',
     boxes.length ? `Solid-colour placeholder boxes stand where furniture goes:\n${boxes.join('\n')}` : 'There is no furniture yet.',
     'Make one photorealistic interior photograph from exactly the same viewpoint and framing. Keep the architecture identical to IMAGE 1: the same walls, corners, window and door openings, ceiling and floor lines. Do not add, move or remove walls, windows or doors.',
-    boxes.length ? 'Replace each placeholder box with its real product at the same position, size and orientation, faithful to its reference photo in design, proportions, colour and materials. Keep the product fully visible.' : '',
+    boxes.length ? 'Replace each placeholder box with its real product at the same position, size and orientation. Copy each product exactly from its product photo: the same number of bays and tiers, the same doors, drawers, open compartments and panels in the same places, the same hardware, frame, feet, proportions, colour and materials. Do not simplify it, drop a tier, add parts, or swap in a similar model. Keep the product fully visible.' : '',
     `Mood and styling: ${st}. Keep added decor sparse and secondary to the furniture.`,
     'Light oak floor and white walls. Natural daylight through the windows with soft, realistic shadows and reflections, straight verticals, true-to-life colours, editorial interior-magazine quality. No people, no text, no watermark.',
   ].filter(Boolean).join('\n\n');
