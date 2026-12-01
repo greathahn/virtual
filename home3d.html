@@ -122,6 +122,10 @@ body.walk #selbar{top:calc(max(14px,env(safe-area-inset-top)) + 96px)}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{height:36px;padding:0 12px;border-radius:999px;background:var(--card2);font-size:14px;font-weight:500}
 .chip[aria-pressed=true]{background:var(--on);color:var(--onInk)}
+.qty{display:flex;align-items:center;gap:2px;height:44px;padding:0 2px;border-radius:12px;background:var(--card2)}
+.qty button{width:40px;height:40px;padding:0;background:none;font-size:20px;font-weight:500}
+.qty span{min-width:22px;text-align:center;font-weight:600}
+.addrow #fAdd{flex:1}
 .chip.ghost{background:none;box-shadow:inset 0 0 0 1px var(--line)}
 #flash{position:fixed;inset:0;z-index:40;background:#fff;opacity:0;pointer-events:none}
 #load{position:fixed;inset:0;display:grid;place-items:center;font-weight:600;color:var(--sub);pointer-events:none;text-align:center;padding:24px}
@@ -133,7 +137,7 @@ body.walk #selbar{top:calc(max(14px,env(safe-area-inset-top)) + 96px)}
 <div id="labels"></div>
 <svg id="msvg" aria-hidden="true"></svg>
 <div id="mlabels"><div id="mpend" class="mp" hidden></div></div>
-<header class="top"><h1>Home 3D <span id="ver">v1.9</span></h1><p id="hint">Drag to rotate · pinch to zoom · tap a door</p></header>
+<header class="top"><h1>Home 3D <span id="ver">v2.0</span></h1><p id="hint">Drag to rotate · pinch to zoom · tap a door</p></header>
 <div id="hud" hidden></div>
 <div id="joy" hidden><div id="knob"></div></div>
 <nav class="dock" aria-label="View controls">
@@ -155,7 +159,7 @@ body.walk #selbar{top:calc(max(14px,env(safe-area-inset-top)) + 96px)}
   <button id="tMeasure" aria-pressed="false" aria-label="Measure"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 15.5 15.5 3.5l5 5-12 12z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M7.5 11.5l1.6 1.6M10.5 8.5l2.4 2.4M13.5 5.5l1.6 1.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span class="tx">Measure</span></button>
 </div>
 <div id="vf" hidden></div>
-<div id="selbar" hidden><span class="nm" id="sName"></span><span class="dm" id="sDims"></span><button id="sRot" aria-label="Rotate 90 degrees"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M19.5 4.5v4.5H15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="sDel" aria-label="Remove from room"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="sX" aria-label="Deselect">✕</button></div>
+<div id="selbar" hidden><span class="nm" id="sName"></span><span class="dm" id="sDims"></span><button id="sDup" aria-label="Add another"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M15.5 5.5V5a1.5 1.5 0 0 0-1.5-1.5H5A1.5 1.5 0 0 0 3.5 5v9A1.5 1.5 0 0 0 5 15.5h.5M14 11.5v5M11.5 14h5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button><button id="sRot" aria-label="Rotate 90 degrees"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M19.5 4.5v4.5H15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="sDel" aria-label="Remove from room"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="sX" aria-label="Deselect">✕</button></div>
 <div id="camopts" hidden><button id="cLens" aria-label="Lens"></button><button id="cHt" aria-label="Camera height"></button></div>
 <button id="shutter" hidden aria-label="Take photo"></button>
 <div id="shade" hidden></div>
@@ -167,7 +171,7 @@ body.walk #selbar{top:calc(max(14px,env(safe-area-inset-top)) + 96px)}
     <input id="fName" type="text" placeholder="Name" autocomplete="off">
     <div class="dims"><label>W cm<input id="fW" type="number" inputmode="decimal" min="1"></label><label>D cm<input id="fD" type="number" inputmode="decimal" min="1"></label><label>H cm<input id="fH" type="number" inputmode="decimal" min="1"></label><label>Color<input id="fC" type="color" value="#c9ccc9"></label></div>
     <div class="row"><label class="file" for="fImg">Product photo</label><input id="fImg" type="file" accept="image/*" hidden><img id="fImgPrev" alt="" hidden><span id="fImgNote" class="note">Optional · used for AI photos</span></div>
-    <button id="fAdd" class="btn">Add to room</button>
+    <div class="row addrow"><div class="qty" role="group" aria-label="How many"><button id="fQm" aria-label="Fewer">−</button><span id="fQ">1</span><button id="fQp" aria-label="More">+</button></div><button id="fAdd" class="btn">Add to room</button></div>
   </div>
   <p class="lbl">In this home</p>
   <div id="fList" class="items"></div>
@@ -255,7 +259,7 @@ const WALLS = [
   W(9.81, 4.99, 9.81, 6.64, INT),                                       // main bath west
   W(7.95, 6.64, 12.38, 6.64, INT, [{ k: 'door', a: 8.075, b: 8.905, h: 'a', sw: 1, open: 1 }, { k: 'open', a: 9.81, b: 10.69, t: 2.1 }, { k: 'door', a: 10.745, b: 11.54, h: 'a', sw: -1, open: 1 }]),
   W(9.81, 6.16, 10.69, 6.16, .10), W(10.69, 6.16, 10.69, 6.64, .10),    // niche
-  W(7.95, 6.64, 7.95, 12.37, INT, [{ k: 'slide', a: 10.60, b: 11.62, t: 2.15 }]), // sliding door to the balcony
+  W(7.95, 6.64, 7.95, 12.37, INT, [{ k: 'balc', id: 'balcony', a: 10.60, b: 11.62, t: 2.15 }]), // door to the balcony: hinged by default, can be sliding
   W(7.95, 10.52, 12.38, 10.52, .16, [win(8.76, 11.45, .45, 2.15, 'main-bedroom')]),          // main bedroom | balcony
   // wing walls left where the old balcony walls came out
   stub('wing-bedroom-2', 0, 10.24, .32, 10.24, .16), stub('wing-living-w', 3.04, 10.24, 3.75, 10.24, .16), stub('wing-living-e', 7.44, 10.24, 7.95, 10.24, .16),
@@ -397,13 +401,15 @@ function colorize(g, top, side) {
 }
 const addBox = (k, x0, y0, z0, x1, y1, z1, top) => addTo(k, top ? colorize(boxG(x0, y0, z0, x1, y1, z1), top, SIDE) : boxG(x0, y0, z0, x1, y1, z1));
 const colliders = [], solids = [], caps = [], doors = [];  // solids: footprints the measure tool snaps to
-let slider = null;
+let slider = null, balconyDoor = null;
 const structGroup = new THREE.Group(), editGroup = new THREE.Group();   // what edits rebuild; tap targets for edit mode
 editGroup.visible = false; scene.add(structGroup, editGroup);
 
 /* ───────── plan edits: kitchen run, windows, short walls (saved on this device) ───────── */
 const KDEF = { c0: 2.19, len: 3.10, d: .67, h: .86, u0: 2.19, ulen: 3.10, ud: .35, uy0: 1.45, uy1: 2.25, sink: 1.86, sinkW: .70, cook: .79, cookW: .52 };
-const ARCH = (() => { const a = load('home3d.arch', {}) || {}; return { k: { ...KDEF, ...(a.k || {}) }, win: a.win || {}, gone: Array.isArray(a.gone) ? a.gone : [] }; })();
+const ARCH = (() => { const a = load('home3d.arch', {}) || {}; return { k: { ...KDEF, ...(a.k || {}) }, win: a.win || {}, gone: Array.isArray(a.gone) ? a.gone : [], door: a.door || {} }; })();
+const BALC_DEF = { type: 'swing', hinge: 'right', into: 'balcony' };   // handle on the left, seen from the living room
+const balcCfg = () => ({ ...BALC_DEF, ...(ARCH.door.balcony || {}) });
 const saveArch = () => store('home3d.arch', ARCH);
 const doorState = new Map();                               // open or shut, kept across rebuilds
 let editOn = false, edSel = null;                         // edit mode, and what it has selected
@@ -459,6 +465,13 @@ function buildWalls() {
       }
       else if (o.k === 'door') addDoor(w, o, top);
       else if (o.k === 'slide') addSlider(w, o, top);
+      else if (o.k === 'balc') {                             // left and right as seen from the living room, facing the door
+        const c = balcCfg(), q = { ...o, key: 'balcony' };
+        if (c.type === 'slide') addSlider(w, q, top);
+        else addDoor(w, { ...q, h: c.hinge === 'left' ? 'a' : 'b', sw: c.into === 'living' ? -1 : 1, glass: 1 }, top);
+        const r = wallRect(w, o.a, o.b), g = .05;
+        editBox({ kind: 'door', id: 'balcony' }, r.x0 - (w.horiz ? 0 : g), 0, r.z0 - (w.horiz ? g : 0), r.x1 + (w.horiz ? 0 : g), top, r.z1 + (w.horiz ? g : 0));
+      }
       cur = o.b;
     }
     const end = w.s1 + w.e1;
@@ -496,8 +509,14 @@ function addDoor(w, o, top) {                              // hinged leaf; tap t
   const hs = o.h === 'a' ? o.a + jt + .003 : o.b - jt - .003;
   const pivot = new THREE.Group();
   if (w.horiz) pivot.position.set(hs, f + .008, w.c + across); else pivot.position.set(w.c + across, f + .008, hs);
-  const leaf = new THREE.Mesh(new THREE.BoxGeometry(L, lh, th).translate(L / 2, lh / 2, 0), o.front ? MATS.front : MATS.door);
-  leaf.castShadow = leaf.receiveShadow = true; pivot.add(leaf);
+  let leaf;
+  if (o.glass) {                                           // aluminium frame round clear glass
+    leaf = new THREE.Group(); const fb = .055;
+    const bar = (bw, bh, x, y) => { const me = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, th).translate(x, y, 0), MATS.alu); me.castShadow = me.receiveShadow = true; leaf.add(me); };
+    bar(L, fb, L / 2, fb / 2); bar(L, fb, L / 2, lh - fb / 2); bar(fb, lh, fb / 2, lh / 2); bar(fb, lh, L - fb / 2, lh / 2);
+    leaf.add(new THREE.Mesh(new THREE.BoxGeometry(L - 2 * fb, lh - 2 * fb, .008).translate(L / 2, lh / 2, 0), MATS.glass));
+  } else { leaf = new THREE.Mesh(new THREE.BoxGeometry(L, lh, th).translate(L / 2, lh / 2, 0), o.front ? MATS.front : MATS.door); leaf.castShadow = leaf.receiveShadow = true; }
+  pivot.add(leaf);
   const hy = 1.0 - f - .008;
   for (const s of [-1, 1]) {
     pivot.add(new THREE.Mesh(new THREE.BoxGeometry(.05, .05, .012).translate(L - .07, hy, s * (th / 2 + .006)), MATS.handle));
@@ -514,6 +533,7 @@ function addDoor(w, o, top) {                              // hinged leaf; tap t
   pivot.rotation.y = a0 + delta * .93 * t0 * t0 * (3 - 2 * t0);
   pivot.traverse(m => { m.userData.door = d; });
   structGroup.add(pivot); doors.push(d);
+  if (o.key === 'balcony') balconyDoor = d;
 }
 function addSlider(w, o, top) {                            // glass sliding door, living-room side, slides south
   const jd = w.t + .03;
@@ -534,8 +554,9 @@ function addSlider(w, o, top) {                            // glass sliding door
     for (const y of [.84, 1.2]) part(new THREE.BoxGeometry(.026, .016, .016).translate(s * (th / 2 + .012), y, .078), MATS.steel);
   }
   structGroup.add(g);
-  const t0 = doorState.has('slide') ? doorState.get('slide') : 0;
-  slider = { kind: 'slide', key: 'slide', group: g, z0: o.a - .025, travel: .6, W: Wd, x, t: t0, target: t0 };
+  const key = o.key || 'slide', t0 = doorState.has(key) ? doorState.get(key) : 0;
+  slider = { kind: 'slide', key, group: g, z0: o.a - .025, travel: .6, W: Wd, x, t: t0, target: t0 };
+  if (o.key === 'balcony') balconyDoor = slider;
   g.position.z = slider.z0 + slider.travel * t0 * t0 * (3 - 2 * t0);
   g.traverse(m => { m.userData.door = slider; });
   doors.push(slider);
@@ -595,7 +616,7 @@ const NOSHADOW = new Set(['glass', 'mirror', 'groove', 'basinIn']);
 function buildStructure() {                                // walls, openings and fittings; runs again after every edit
   for (const d of doors) doorState.set(d.key, d.target);
   for (const g of [structGroup, editGroup]) { g.traverse(o => { if (o.geometry) o.geometry.dispose(); }); g.clear(); }
-  colliders.length = solids.length = caps.length = doors.length = 0; batches = {}; slider = null;
+  colliders.length = solids.length = caps.length = doors.length = 0; batches = {}; slider = balconyDoor = null;
   buildWalls();
   for (const [x0, z0, x1, z1] of SHAFTS) { addBox('wall', x0, BOT, z0, x1, H, z1, CAP); colliders.push({ x0, z0, x1, z1 }); solids.push({ x0, z0, x1, z1 }); caps.push([x0, z0, x1, z1]); }
   for (const c of CABS) cabinet(...c);
@@ -616,7 +637,7 @@ function buildStructure() {                                // walls, openings an
   }
   capMesh.geometry.dispose();
   capMesh.geometry = mergeGeometries(caps.map(([x0, z0, x1, z1]) => new THREE.PlaneGeometry(x1 - x0 + .01, z1 - z0 + .01).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, CUT + .002, (z0 + z1) / 2)));
-  tDoor.setAttribute('aria-pressed', String(!!(slider && slider.target)));
+  tDoor.setAttribute('aria-pressed', String(!!(balconyDoor && balconyDoor.target)));
   markEdit();
 }
 
@@ -714,7 +735,7 @@ function applyCut(on) {
 /* ───────── doors ───────── */
 function toggleDoor(d) {
   d.target = d.target ? 0 : 1;
-  if (d === slider) tDoor.setAttribute('aria-pressed', String(!!d.target));
+  if (d === balconyDoor) tDoor.setAttribute('aria-pressed', String(!!d.target));
 }
 function stepDoors(dt) {
   for (const d of doors) {
@@ -848,7 +869,7 @@ function updateMeasures() {
   mpend.hidden = !show;
 }
 function updateHint() {
-  hint.textContent = editOn ? (edSel ? 'Change it below, or tap something else' : 'Tap the kitchen, a window or a short wall')
+  hint.textContent = editOn ? (edSel ? 'Change it below, or tap something else' : 'Tap the kitchen, a window, the balcony door or a short wall')
     : measureOn
     ? (pending ? 'Now tap the end point' : 'Tap a start point, then the end point')
     : selected ? 'Drag the box to move it'
@@ -930,7 +951,7 @@ function setMode(m) {
 for (const b of document.querySelectorAll('[data-mode]')) b.addEventListener('click', () => setMode(b.dataset.mode));
 tLabels.addEventListener('click', () => { labelsOn = !labelsOn; tLabels.setAttribute('aria-pressed', String(labelsOn)); });
 tCut.addEventListener('click', () => { cutOn = !cutOn; tCut.setAttribute('aria-pressed', String(cutOn)); applyCut(cutOn); });
-tDoor.addEventListener('click', () => toggleDoor(slider));
+tDoor.addEventListener('click', () => { if (balconyDoor) toggleDoor(balconyDoor); });
 addEventListener('keydown', e => { keys[e.code] = true; });
 addEventListener('keyup', e => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
@@ -1152,6 +1173,18 @@ function dragTo(e) {
 $('#sRot').addEventListener('click', () => { if (!selected) return; selected.rot = (selected.rot + 1) % 4; settle(selected); placeMesh(selected); saveFurn(); });
 $('#sDel').addEventListener('click', () => { if (!selected) return; selected.placed = false; selected = null; buildFurn(); saveFurn(); updateHint(); });
 $('#sX').addEventListener('click', () => select(null));
+$('#sDup').addEventListener('click', () => { if (selected) select(duplicate(selected)); });
+function duplicate(f, n = 1) {                             // more of the same piece, set side by side along its width
+  let last = f;
+  for (let i = 0; i < n; i++) {
+    const { mesh, ...o } = last, th = o.rot * Math.PI / 2, ux = Math.cos(th), uz = -Math.sin(th), step = o.w + .05;
+    const g = { ...o, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), placed: true };
+    const spot = [1, -1].map(sg => [last.x + ux * step * sg, last.z + uz * step * sg]).find(([x, z]) => inPoly(INSIDE, x, z));
+    if (spot) [g.x, g.z] = spot; else { const p = spawnPoint(); g.x = p.x; g.z = p.z; }
+    settle(g); FURN.push(g); last = g;
+  }
+  buildFurn(); saveFurn(); return last;
+}
 
 /* sheets */
 const shade = $('#shade'), fsheet = $('#fsheet'), psheet = $('#psheet');
@@ -1273,6 +1306,13 @@ function renderEdit() {
     stepRow('Head', c.t * 100, v => setWin(edSel.id, 't', v / 100));
     actionRow([['Floor to ceiling', () => setWin(edSel.id, 'full')], ['Full width', () => setWin(edSel.id, 'wide'), true],
       ['Reset', () => { delete ARCH.win[edSel.id]; saveArch(); buildStructure(); renderEdit(); }, true]]);
+  } else if (k === 'door') {
+    const c = balcCfg(), set = (key, v) => { ARCH.door.balcony = { ...balcCfg(), [key]: v }; saveArch(); buildStructure(); renderEdit(); };
+    eTitle.textContent = 'Balcony door'; eNote.textContent = 'Left and right as seen from the living room.';
+    const group = (label, items, cur, key) => { const l = document.createElement('p'); l.className = 'lbl'; l.textContent = label; const ch = document.createElement('div'); ch.className = 'chips'; chipRow(ch, items, cur, v => set(key, v)); eBody.append(l, ch); };
+    group('Type', [['Hinged', 'swing'], ['Sliding', 'slide']], c.type, 'type');
+    if (c.type === 'swing') { group('Hinge side', [['Left', 'left'], ['Right', 'right']], c.hinge, 'hinge'); group('Opens into', [['Balcony', 'balcony'], ['Living room', 'living']], c.into, 'into'); }
+    actionRow([['Reset', () => { delete ARCH.door.balcony; saveArch(); buildStructure(); renderEdit(); }, true]]);
   } else if (k === 'wall') {
     const gone = ARCH.gone.includes(edSel.id);
     eTitle.textContent = gone ? 'Removed wall' : 'Short wall';
@@ -1305,14 +1345,17 @@ const canShow = src => !!src && (src.startsWith('data:') || (!inClaude() && src.
 function renderList() {
   const list = $('#fList'); list.textContent = '';
   if (!FURN.length) { const p = document.createElement('p'); p.className = 'note'; p.textContent = 'Nothing yet. Import a link or enter a size above.'; list.append(p); return; }
+  const seen = {}, total = {};
+  for (const f of FURN) total[f.name] = (total[f.name] || 0) + 1;
   for (const f of FURN) {
+    seen[f.name] = (seen[f.name] || 0) + 1;
     const row = document.createElement('div'); row.className = 'item';
     const sw = document.createElement('div'); sw.className = 'sw'; sw.style.backgroundColor = f.color;
     if (canShow(f.img)) sw.style.backgroundImage = `url("${f.img.replace(/["\\\n]/g, '')}")`;
     const tx = document.createElement('div'), b = document.createElement('b'), s = document.createElement('span');
     const nt = (f.tiers || []).filter(t => t > 0).length, build = f.bays > 1 || nt > 1 ? ` · ${Math.max(1, f.bays || 1)}×${Math.max(1, nt)}` : '';
     const kd = kindOf(f) === 'box' ? '' : ` · ${kindOf(f)}`;
-    b.textContent = f.name; s.textContent = `${cm(f.w)} × ${cm(f.d)} × ${cm(f.h)} cm${kd}${build}${f.img ? '' : ' · no photo'}${f.placed ? '' : ' · hidden'}`; tx.append(b, s);
+    b.textContent = total[f.name] > 1 ? `${f.name} · ${seen[f.name]}` : f.name; s.textContent = `${cm(f.w)} × ${cm(f.d)} × ${cm(f.h)} cm${kd}${build}${f.img ? '' : ' · no photo'}${f.placed ? '' : ' · hidden'}`; tx.append(b, s);
     const acts = document.createElement('div'); acts.className = 'acts';
     const tog = document.createElement('button'); tog.textContent = f.placed ? 'Hide' : 'Place';
     tog.addEventListener('click', ev => { ev.stopPropagation(); f.placed = !f.placed; if (f.placed) settle(f); else if (selected === f) selected = null; buildFurn(); saveFurn(); renderList(); updateHint(); });
@@ -1324,7 +1367,9 @@ function renderList() {
     });
     const ph = document.createElement('button'); ph.textContent = 'Photo'; ph.title = 'Add or replace its product photo';
     ph.addEventListener('click', ev => { ev.stopPropagation(); photoFor = f; $('#fItemImg').click(); });
-    acts.append(ph, tog, del); row.append(sw, tx, acts);
+    const more = document.createElement('button'); more.textContent = '+1'; more.title = 'Add another';
+    more.addEventListener('click', ev => { ev.stopPropagation(); duplicate(f); renderList(); toast(`Added another ${f.name}. Drag it into place.`); });
+    acts.append(more, ph, tog, del); row.append(sw, tx, acts);
     row.addEventListener('click', () => { if (f.placed) { select(f); closeSheets(); } });
     list.append(row);
   }
@@ -1498,14 +1543,20 @@ function facingRot() {                                     // in walk mode, turn
   [[0, 1], [1, 0], [0, -1], [-1, 0]].forEach(([x, z], i) => { const d = x * tx + z * tz; if (d > bd) { bd = d; best = i; } });
   return best;
 }
+let qty = 1;
+const setQty = n => { qty = Math.max(1, Math.min(12, n)); $('#fQ').textContent = qty; $('#fAdd').textContent = qty > 1 ? `Add ${qty} to room` : 'Add to room'; };
+$('#fQm').addEventListener('click', () => setQty(qty - 1));
+$('#fQp').addEventListener('click', () => setQty(qty + 1));
 $('#fAdd').addEventListener('click', () => {
   const w = +fW.value / 100, d = +fD.value / 100, h = +fH.value / 100;
   if (!(w >= .05 && d >= .05 && h >= .02 && w <= 8 && d <= 8 && h <= 2.3)) { fMsg.textContent = 'Enter W, D and H in centimetres.'; return; }
   const p = spawnPoint();
   const f = { id: Date.now().toString(36), name: fName.value.trim() || 'Furniture', url: form.url || '', w, d, h, color: fC.value, colorName: form.colorName || '', img: form.img || '',
     design: form.design || '', bays: form.bays || 0, tiers: form.tiers || [], kind: form.kind || '', top: form.top || '', placed: true, x: p.x, z: p.z, rot: mode === 'walk' ? facingRot() : 0 };
-  settle(f); FURN.push(f); buildFurn(); saveFurn(); select(f); closeSheets();
-  form = {}; fUrl.value = fName.value = fW.value = fD.value = fH.value = ''; fMsg.textContent = ''; fImgNote.textContent = IMG_NOTE; showPrev('');
+  settle(f); FURN.push(f); buildFurn();
+  if (qty > 1) duplicate(f, qty - 1);
+  saveFurn(); select(f); closeSheets();
+  form = {}; fUrl.value = fName.value = fW.value = fD.value = fH.value = ''; fMsg.textContent = ''; fImgNote.textContent = IMG_NOTE; showPrev(''); setQty(1);
 });
 
 /* ───────── camera: walk mode frames the shot ───────── */
@@ -1534,6 +1585,7 @@ function framedFurn() {                                    // where each box sit
   camera.getWorldDirection(fwd);
   const back = new THREE.Vector3(-fwd.x, 0, -fwd.z).normalize();
   let ref = 2;
+  const refs = new Map();                                  // same product photo → same IMAGE number
   for (const f of placedFurn()) {
     const r = fRect(f), y = floorAt(f.x, f.z);
     let x0 = 2, x1 = -1, y0 = 2, y1 = -1, any = false;
@@ -1549,8 +1601,9 @@ function framedFurn() {                                    // where each box sit
     const dot = front.dot(back), side = back.z * front.x - back.x * front.z;
     const facing = dot > .6 ? 'faces the camera' : dot < -.6 ? 'faces away from the camera' : side > 0 ? 'faces towards the right of the frame' : 'faces towards the left of the frame';
     const pc = n => Math.round(Math.min(1, Math.max(0, n)) * 100);
-    out.push({ f, x0: pc(x0), x1: pc(x1), y0: pc(y0), y1: pc(y1), facing, ref: f.img ? ref++ : 0 });
-    if (out.length === 4) break;
+    if (f.img && !refs.has(f.img)) { if (ref > 15) continue; refs.set(f.img, ref++); }
+    out.push({ f, x0: pc(x0), x1: pc(x1), y0: pc(y0), y1: pc(y1), facing, ref: f.img ? refs.get(f.img) : 0 });
+    if (out.length === 14) break;
   }
   return out;
 }
@@ -1623,17 +1676,23 @@ function renderChips() {
 }
 function openPhoto(s) {
   shot = s; pImg.src = s.url; pFlip.hidden = pSave.hidden = true; pGen.textContent = 'Generate photo';
-  pInfo.textContent = s.boxes.length ? `In the frame: ${s.boxes.map(b => b.f.name).join(', ')}` : 'No furniture in the frame. The AI will style the room on its own.';
-  const pRefs = $('#pRefs'); pRefs.textContent = '';             // the product photos the AI copies, so a wrong one is easy to spot
+  const groups = [];                                        // one entry per product, with how many are in the frame
   for (const b of s.boxes) {
+    const g = groups.find(x => (b.ref ? x.ref === b.ref : !x.ref && x.name === b.f.name));
+    if (g) g.n++; else groups.push({ ref: b.ref, name: b.f.name, img: b.f.img, n: 1 });
+  }
+  const label = g => (g.n > 1 ? `${g.name} ×${g.n}` : g.name);
+  pInfo.textContent = groups.length ? `In the frame: ${groups.map(label).join(', ')}` : 'No furniture in the frame. The AI will style the room on its own.';
+  const pRefs = $('#pRefs'); pRefs.textContent = '';             // the product photos the AI copies, so a wrong one is easy to spot
+  for (const g of groups) {
     const fig = document.createElement('figure'), cap = document.createElement('figcaption');
-    if (b.ref && canShow(b.f.img)) { const im = document.createElement('img'); im.src = b.f.img; im.alt = ''; fig.append(im); }
-    else if (!b.ref) { const n = document.createElement('div'); n.className = 'nophoto'; n.textContent = 'No photo'; fig.append(n); }
+    if (g.ref && canShow(g.img)) { const im = document.createElement('img'); im.src = g.img; im.alt = ''; fig.append(im); }
+    else if (!g.ref) { const n = document.createElement('div'); n.className = 'nophoto'; n.textContent = 'No photo'; fig.append(n); }
     else continue;
-    cap.textContent = b.f.name; fig.append(cap); pRefs.append(fig);
+    cap.textContent = label(g); fig.append(cap); pRefs.append(fig);
   }
   pRefs.hidden = !pRefs.children.length;
-  const missing = s.boxes.filter(b => !b.ref).map(b => b.f.name);
+  const missing = groups.filter(g => !g.ref).map(g => g.name);
   if (missing.length) pInfo.textContent += `. No product photo for ${missing.join(', ')}, so the AI has to guess its look. Add one in Furniture › Photo.`;
   renderChips(); aiSetup.hidden = true; pMsg.textContent = '';
   if (inClaude()) noteWithLink(pMsg, BLOCKED);
@@ -1684,7 +1743,8 @@ pGen.addEventListener('click', async () => {
   try {
     const m = MODELS.find(x => x[1] === pcfg.model) || MODELS[0];
     const images = [{ image_url: shot.url }];              // image 1 = layout render, then one photo per box with a ref
-    for (const b of shot.boxes) if (b.ref) images.push({ image_url: await imageInput(b.f.img) });
+    const sent = new Set();
+    for (const b of shot.boxes) if (b.ref && !sent.has(b.ref)) { sent.add(b.ref); images.push({ image_url: await imageInput(b.f.img) }); }
     const j = await openai('/v1/images/edits', key, { model: m[1], prompt: buildPrompt(shot), images, size: shot.ar === '3:4' ? '1152x1536' : '1536x1152', quality: m[2], complexity: 'low', output_format: 'jpeg', n: 1 }, 300000);   // low complexity: follow the given layout instead of re-planning it
     const d = j.data && j.data[0];
     if (!d || !(d.b64_json || d.url)) throw new Error('no image came back');
@@ -1716,7 +1776,7 @@ renderer.setAnimationLoop(() => {
   renderer.render(scene, camera);
   if (loadEl) { loadEl.remove(); loadEl = null; }
 });
-window.__home = { setEdit, ARCH, buildStructure, editGroup, setMode, toggleDoor: () => toggleDoor(slider), walk, camera, controls, applyCut, setMeasure, MEAS, furn: () => FURN, select, buildPrompt, shot: () => shot, parseDims };
+window.__home = { setEdit, ARCH, buildStructure, editGroup, setMode, toggleDoor: () => toggleDoor(balconyDoor), walk, camera, controls, applyCut, setMeasure, MEAS, furn: () => FURN, select, buildPrompt, shot: () => shot, parseDims };
 }
 </script>
 </body>
