@@ -137,7 +137,7 @@ body.walk #selbar{top:calc(max(14px,env(safe-area-inset-top)) + 96px)}
 <div id="labels"></div>
 <svg id="msvg" aria-hidden="true"></svg>
 <div id="mlabels"><div id="mpend" class="mp" hidden></div></div>
-<header class="top"><h1>Home 3D <span id="ver">v2.2</span></h1><p id="hint">Drag to rotate · pinch to zoom · tap a door</p></header>
+<header class="top"><h1>Home 3D <span id="ver">v2.3</span></h1><p id="hint">Drag to rotate · pinch to zoom · tap a door</p></header>
 <div id="hud" hidden></div>
 <div id="joy" hidden><div id="knob"></div></div>
 <nav class="dock" aria-label="View controls">
@@ -406,7 +406,8 @@ const structGroup = new THREE.Group(), editGroup = new THREE.Group();   // what 
 editGroup.visible = false; scene.add(structGroup, editGroup);
 
 /* ───────── plan edits: kitchen run, windows, short walls (saved on this device) ───────── */
-const KDEF = { c0: 2.19, len: 3.10, d: .67, h: .86, u0: 2.19, ulen: 3.10, ud: .35, uy0: 1.45, uy1: 2.25, sink: 1.86, sinkW: .70, cook: .79, cookW: .52 };
+const KDEF = { side: 'W', face: 5.13, c0: 2.19, len: 3.10, d: .67, h: .86, uside: 'W', uface: 5.13, u0: 2.19, ulen: 3.10, ud: .35, uy0: 1.45, uy1: 2.25, sink: 1.86, sinkW: .70, cook: .79, cookW: .52 };
+// side: which wall the run's back is against (W = the wall to its west, so it faces east); face: that wall face's x or z
 const ARCH = (() => { const a = load('home3d.arch', {}) || {}; return { k: { ...KDEF, ...(a.k || {}) }, win: a.win || {}, gone: Array.isArray(a.gone) ? a.gone : [], door: a.door || {}, off: Array.isArray(a.off) ? a.off : [] }; })();
 const isOff = id => ARCH.off.includes(id);               // built-ins put away (kept, not drawn)
 const BALC_DEF = { type: 'swing', hinge: 'right', into: 'balcony' };   // handle on the left, seen from the living room
@@ -577,25 +578,38 @@ function cabinet(x0, z0, x1, z1, y0, y1, front, k = 'cab') {
   for (let i = 1; i < n; i++) { const s = s0 + len * i / n; strip(s - .003, s + .003, y0 + .02, y1 - .02); }
   if (y0 <= .01) strip(s0, s1, y0 + .075, y0 + .082);
 }
-function kitchen(K) {                                      // run along the west wall: base units, worktop, induction, sink and faucet, wall units, hood
-  const X = 5.13, z0 = K.c0, z1 = K.c0 + K.len, top = K.h, base = top - .04, ck = z0 + K.cook, sk = z0 + K.sink;
-  if (isOff('counter')) editBox({ kind: 'counter', gone: true }, X, 0, z0, X + K.d, top, z1);
+const ALONG_Z = side => side === 'W' || side === 'E';      // runs against a west or east wall go north–south
+const OUT = side => (side === 'W' || side === 'N' ? 1 : -1); // which way a run faces, along the cross axis
+const FRONT = { W: '+x', E: '-x', N: '+z', S: '-z' };
+function runRect(side, face, u0, u1, v0, v1) {             // run box (u along the wall, v out from it) → x0, z0, x1, z1
+  const a = face + OUT(side) * v0, b = face + OUT(side) * v1, p0 = Math.min(a, b), p1 = Math.max(a, b);
+  return ALONG_Z(side) ? [p0, u0, p1, u1] : [u0, p0, u1, p1];
+}
+const runPt = (side, face, u, v) => (ALONG_Z(side) ? [face + OUT(side) * v, u] : [u, face + OUT(side) * v]);
+function kitchen(K) {                                      // base units, worktop, induction, sink and faucet, hood; wall units on their own wall
+  const S = K.side, F = K.face, u0 = K.c0, u1 = K.c0 + K.len, top = K.h, base = top - .04, ck = u0 + K.cook, sk = u0 + K.sink;
+  const R = (a, b, v0, v1) => runRect(S, F, a, b, v0, v1);
+  const box = (k, a, b, v0, v1, y0, y1) => { const [x0, z0, x1, z1] = R(a, b, v0, v1); addBox(k, x0, y0, z0, x1, y1, z1); };
+  const ebox = (ed, a, b, v0, v1, y0, y1) => { const [x0, z0, x1, z1] = R(a, b, v0, v1); editBox(ed, x0, y0, z0, x1, y1, z1); };
+  if (isOff('counter')) ebox({ kind: 'counter', gone: true }, u0, u1, 0, K.d, 0, top);
   else {
-  cabinet(X, z0, X + K.d - .03, z1, 0, base, '+x', 'base');
-  addBox('top', X, base, z0, X + K.d, top, z1);
-  addBox('dark', X + .14, top, ck - K.cookW / 2, X + K.d - .10, top + .006, ck + K.cookW / 2);
-  addBox('steel', X + .10, top, sk - K.sinkW / 2, X + K.d - .11, top + .006, sk + K.sinkW / 2);
-  addBox('basinIn', X + .14, top + .006, sk - K.sinkW / 2 + .04, X + K.d - .15, top + .009, sk + K.sinkW / 2 - .04);
-  addTo('steel', new THREE.CylinderGeometry(.014, .014, .32, 12).translate(X + .07, top + .16, sk));
-  addTo('steel', new THREE.CylinderGeometry(.011, .011, .2, 12).rotateZ(Math.PI / 2).translate(X + .16, top + .31, sk));
-  addBox('steel', X, K.uy0 - .08, ck - .31, X + .51, K.uy0, ck + .31);
-  editBox({ kind: 'counter' }, X, 0, z0, X + K.d, top, z1);
-  editBox({ kind: 'cook' }, X + .12, top, ck - K.cookW / 2, X + K.d - .08, top + .03, ck + K.cookW / 2);
-  editBox({ kind: 'cook' }, X, K.uy0 - .08, ck - .31, X + .51, K.uy0, ck + .31);   // the hood moves with the induction
-  editBox({ kind: 'sink' }, X + .02, top, sk - K.sinkW / 2, X + K.d - .09, top + .4, sk + K.sinkW / 2);
+    { const [x0, z0, x1, z1] = R(u0, u1, 0, K.d - .03); cabinet(x0, z0, x1, z1, 0, base, FRONT[S], 'base'); }
+    box('top', u0, u1, 0, K.d, base, top);
+    box('dark', ck - K.cookW / 2, ck + K.cookW / 2, .14, K.d - .10, top, top + .006);
+    box('steel', sk - K.sinkW / 2, sk + K.sinkW / 2, .10, K.d - .11, top, top + .006);
+    box('basinIn', sk - K.sinkW / 2 + .04, sk + K.sinkW / 2 - .04, .14, K.d - .15, top + .006, top + .009);
+    const [fx, fz] = runPt(S, F, sk, .07), [sx, sz] = runPt(S, F, sk, .16), spout = new THREE.CylinderGeometry(.011, .011, .2, 12);
+    addTo('steel', new THREE.CylinderGeometry(.014, .014, .32, 12).translate(fx, top + .16, fz));
+    addTo('steel', (ALONG_Z(S) ? spout.rotateZ(Math.PI / 2) : spout.rotateX(Math.PI / 2)).translate(sx, top + .31, sz));
+    box('steel', ck - .31, ck + .31, 0, .51, K.uy0 - .08, K.uy0);   // hood over the induction
+    ebox({ kind: 'counter' }, u0, u1, 0, K.d, 0, top);
+    ebox({ kind: 'cook' }, ck - K.cookW / 2, ck + K.cookW / 2, .12, K.d - .08, top, top + .03);
+    ebox({ kind: 'cook' }, ck - .31, ck + .31, 0, .51, K.uy0 - .08, K.uy0);   // the hood moves with the induction
+    ebox({ kind: 'sink' }, sk - K.sinkW / 2, sk + K.sinkW / 2, .02, K.d - .09, top, top + .4);
   }
-  if (isOff('upper')) editBox({ kind: 'upper', gone: true }, X, K.uy0, K.u0, X + K.ud, K.uy1, K.u0 + K.ulen);
-  else { cabinet(X, K.u0, X + K.ud, K.u0 + K.ulen, K.uy0, K.uy1, '+x'); editBox({ kind: 'upper' }, X, K.uy0, K.u0, X + K.ud, K.uy1, K.u0 + K.ulen); }
+  const [x0, z0, x1, z1] = runRect(K.uside, K.uface, K.u0, K.u0 + K.ulen, 0, K.ud);
+  if (isOff('upper')) editBox({ kind: 'upper', gone: true }, x0, K.uy0, z0, x1, K.uy1, z1);
+  else { cabinet(x0, z0, x1, z1, K.uy0, K.uy1, FRONT[K.uside]); editBox({ kind: 'upper' }, x0, K.uy0, z0, x1, K.uy1, z1); }
 }
 function basin(cx, cz, side) {                             // round wall-hung basin with mirror above
   addTo('ceramic', new THREE.CylinderGeometry(.23, .2, .15, 36).translate(cx, .78, cz));
@@ -618,6 +632,7 @@ function toilet(wx, cz, dir) {                             // tank against the w
 }
 const NOSHADOW = new Set(['glass', 'mirror', 'groove', 'basinIn']);
 function buildStructure() {                                // walls, openings and fittings; runs again after every edit
+  fitKitchen(ARCH.k);
   for (const d of doors) doorState.set(d.key, d.target);
   for (const g of [structGroup, editGroup]) { g.traverse(o => { if (o.geometry) o.geometry.dispose(); }); g.clear(); }
   colliders.length = solids.length = caps.length = doors.length = 0; batches = {}; slider = balconyDoor = null;
@@ -876,7 +891,7 @@ function updateMeasures() {
   mpend.hidden = !show;
 }
 function updateHint() {
-  hint.textContent = editOn ? (edSel ? (edSel.kind === 'counter' || edSel.kind === 'upper' ? 'Drag the middle to move it, an end to stretch it' : EDRAG.has(edSel.kind) ? 'Drag it along the wall, or change it below' : 'Change it below, or tap something else') : 'Tap the kitchen, a window, a door or a short wall · orange = put away')
+  hint.textContent = editOn ? (edSel ? (edSel.kind === 'counter' || edSel.kind === 'upper' ? 'Drag the middle to any wall, an end to stretch it' : EDRAG.has(edSel.kind) ? 'Drag it along the wall, or change it below' : 'Change it below, or tap something else') : 'Tap the kitchen, a window, a door or a short wall · orange = put away')
     : measureOn
     ? (pending ? 'Now tap the end point' : 'Tap a start point, then the end point')
     : selected ? 'Drag the box to move it'
@@ -970,10 +985,14 @@ let tap = null;
 canvas.addEventListener('pointerdown', e => {
   tap = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId };
   if (editOn && !edrag) {                                  // edit mode: grabbing the kitchen or a window slides it along its wall
-    const hit = pick(e.clientX, e.clientY), ed = hit && hit.object.userData.edit;
+    let hit = pick(e.clientX, e.clientY), ed = hit && hit.object.userData.edit, tapSel = null;
+    if (ed && edSel && !sameSel(ed, edSel)) {               // a drag keeps hold of the selected piece under a sink or hob; a tap still picks the top one
+      const mine = ray.intersectObjects(editGroup.children, false).find(x => sameSel(x.object.userData.edit, edSel) && !x.object.userData.edit.gone);
+      if (mine) { tapSel = { kind: ed.kind, id: ed.id, gone: ed.gone }; hit = mine; ed = mine.object.userData.edit; }
+    }
     if (ed && !ed.gone && EDRAG.has(ed.kind)) {
-      edSel = { kind: ed.kind, id: ed.id }; markEdit(); renderEdit(); updateHint();
-      if (startEditDrag(e, hit, ed)) return;
+      if (!tapSel) { edSel = { kind: ed.kind, id: ed.id }; markEdit(); renderEdit(); updateHint(); }
+      if (startEditDrag(e, hit, ed)) { edrag.tapSel = tapSel; edrag.sx = e.clientX; edrag.sy = e.clientY; return; }
     }
   }
   if (!measureOn && !drag && !editOn) {                    // grabbing a furniture box drags it instead of the view
@@ -1228,19 +1247,20 @@ function revealEdit() {                                    // pan so the selecte
 const EDRAG = new Set(['counter', 'upper', 'sink', 'cook', 'win']);
 function startEditDrag(e, hit, ed) {                       // grab a kitchen part or a window; it slides along its wall
   const p = floorPoint(e.clientX, e.clientY, hit.point.y); if (!p) return false;
-  const K = ARCH.k, X = 5.13, z = hit.point.z;
-  const [a, b] = ed.kind === 'counter' ? [K.c0, K.c0 + K.len] : ed.kind === 'upper' ? [K.u0, K.u0 + K.ulen] : [0, 0];
+  const K = ARCH.k, up = ed.kind === 'upper', side = up ? K.uside : K.side, u = ALONG_Z(side) ? hit.point.z : hit.point.x;
+  const [a, b] = ed.kind === 'counter' ? [K.c0, K.c0 + K.len] : up ? [K.u0, K.u0 + K.ulen] : [0, 0];
   const grip = b - a > .9 ? Math.min(.3, (b - a) / 4) : 0;   // grab near an end to stretch or shorten it, the middle to move it
   edrag = { id: e.pointerId, y: hit.point.y, p0: p, p, k: { ...K }, moved: false, raf: 0,
-    end: grip && z - a < grip ? 'a' : grip && b - z < grip ? 'b' : '',
+    end: grip && u - a < grip ? 'a' : grip && b - u < grip ? 'b' : '', frac: b > a ? clamp((u - a) / (b - a), 0, 1) : .5,
     win: ed.kind === 'win' ? winInfo(ed.id) : null,
-    gap: ed.kind === 'counter' ? kitchenGap(K.c0 + K.len / 2, X, X + K.d, 0, K.h) : ed.kind === 'upper' ? kitchenGap(K.u0 + K.ulen / 2, X, X + K.ud, K.uy0, K.uy1) : null };
+    gap: ed.kind === 'counter' ? runGap(K.side, K.face, K.c0 + K.len / 2, K.d, 0, K.h) : up ? runGap(K.uside, K.uface, K.u0 + K.ulen / 2, K.ud, K.uy0, K.uy1) : null };
   try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
   return true;
 }
 function moveEditDrag(e) {
   const p = floorPoint(e.clientX, e.clientY, edrag.y);
   if (!p || p.distanceTo(camera.position) > 40) return;
+  if (!edrag.moved && Math.hypot(e.clientX - edrag.sx, e.clientY - edrag.sy) < 7) return;   // a tap, not a drag yet
   edrag.p = p; edrag.moved = true;
   if (!edrag.raf) edrag.raf = requestAnimationFrame(applyEditDrag);
 }
@@ -1254,20 +1274,24 @@ function applyEditDrag() {
     ARCH.win[edSel.id] = { ...c, a: mid - half, b: mid + half };
   } else {
     const K = ARCH.k, B = edrag.k, g = edrag.gap, end = edrag.end;
-    if (kind === 'counter' && end === 'a') { K.c0 = clamp(B.c0 + dz, g[0], B.c0 + B.len - .6); K.len = B.c0 + B.len - K.c0; K.sink = B.sink - (K.c0 - B.c0); K.cook = B.cook - (K.c0 - B.c0); }
-    else if (kind === 'counter' && end === 'b') K.len = clamp(B.len + dz, .6, g[1] - B.c0);
-    else if (kind === 'counter') K.c0 = clamp(B.c0 + dz, g[0], g[1] - K.len);
-    else if (kind === 'upper' && end === 'a') { K.u0 = clamp(B.u0 + dz, g[0], B.u0 + B.ulen - .3); K.ulen = B.u0 + B.ulen - K.u0; }
-    else if (kind === 'upper' && end === 'b') K.ulen = clamp(B.ulen + dz, .3, g[1] - B.u0);
-    else if (kind === 'upper') K.u0 = clamp(B.u0 + dz, g[0], g[1] - K.ulen);
-    else if (kind === 'sink') K.sink = B.sink + dz;
-    else if (kind === 'cook') K.cook = B.cook + dz;
+    const du = ALONG_Z(kind === 'upper' ? B.uside : B.side) ? dz : dx;   // movement along the run's own wall
+    if (kind === 'counter' && end === 'a') { K.c0 = clamp(B.c0 + du, g[0], B.c0 + B.len - .6); K.len = K.lenWant = B.c0 + B.len - K.c0; K.sink = B.sink - (K.c0 - B.c0); K.cook = B.cook - (K.c0 - B.c0); }
+    else if (kind === 'counter' && end === 'b') K.len = K.lenWant = clamp(B.len + du, .6, g[1] - B.c0);
+    else if (kind === 'upper' && end === 'a') { K.u0 = clamp(B.u0 + du, g[0], B.u0 + B.ulen - .3); K.ulen = K.ulenWant = B.u0 + B.ulen - K.u0; }
+    else if (kind === 'upper' && end === 'b') K.ulen = K.ulenWant = clamp(B.ulen + du, .3, g[1] - B.u0);
+    else if (kind === 'counter' || kind === 'upper') {      // the middle: follow the finger to whichever wall is nearest
+      const f = snapRun(edrag.p), c = kind === 'counter';
+      if (f) { const L = c ? B.lenWant || KDEF.len : B.ulenWant || KDEF.ulen; placeRun(K, kind, f.side, f.face, f.along + (.5 - edrag.frac) * Math.min(L, c ? B.len : B.ulen), L); }
+    }
+    else if (kind === 'sink') K.sink = B.sink + du;
+    else if (kind === 'cook') K.cook = B.cook + du;
     fitKitchen(K);
   }
   buildStructure(); renderEdit();
 }
 function endEditDrag() {
   if (edrag.raf) { cancelAnimationFrame(edrag.raf); applyEditDrag(); }
+  if (!edrag.moved && edrag.tapSel) { edSel = { kind: edrag.tapSel.kind, id: edrag.tapSel.id }; markEdit(); renderEdit(); updateHint(); }
   if (edrag.moved) saveArch(); else requestAnimationFrame(revealEdit);
   edrag = null;
 }
@@ -1278,33 +1302,83 @@ function setEdit(on) {
   updateHint();
 }
 tEdit.addEventListener('click', () => setEdit(!editOn));
-const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
-const WALL_IN = .11;                                       // inner face of the kitchen window wall
-function kitchenGap(mid, x0, x1, y0, y1) {                 // free stretch of the west wall around mid, between walls and built-ins
-  let lo = WALL_IN, hi = 5.29;
-  mid = clamp(mid, lo + .01, hi - .01);
-  const block = (z0, z1) => { if (z1 <= mid) lo = Math.max(lo, z1); else if (z0 >= mid) hi = Math.min(hi, z0); };
+function clamp(v, lo, hi) { return Math.min(Math.max(v, lo), Math.max(lo, hi)); }
+function wallFaces() {                                     // faces of standing full-height walls that a run can back onto
+  const out = [];
   WALLS.forEach((o, i) => {
     if (o.id && ARCH.gone.includes(o.id)) return;
-    const w = wallInfo(o, i); if (!w.horiz || w.hh <= y0) return;
-    const r = wallRect(w, w.s0, w.s1); if (r.x1 > x0 + .01 && r.x0 < x1 - .01) block(r.z0, r.z1);
+    const w = wallInfo(o, i); if (w.hh < H || w.s1 - w.s0 < .5) return;
+    for (const sg of [1, -1]) out.push({ side: w.horiz ? (sg > 0 ? 'N' : 'S') : (sg > 0 ? 'W' : 'E'), face: w.c + sg * w.t / 2, s0: w.s0, s1: w.s1, w });
   });
-  for (const [cx0, cz0, cx1, cz1, cy0, cy1, , id] of CABS) if (!isOff(id) && cx1 > x0 + .01 && cx0 < x1 - .01 && cy1 > y0 && cy0 < y1) block(cz0, cz1);
+  return out;
+}
+function runGap(side, face, mid, d, y0, y1) {              // free stretch of a wall face around mid; walls, doorways, shafts and built-ins stop it
+  const az = ALONG_Z(side), sg = OUT(side), band = [Math.min(face, face + sg * d), Math.max(face, face + sg * d)];
+  const host = wallFaces().find(f => f.side === side && Math.abs(f.face - face) < .02 && mid > f.s0 - .05 && mid < f.s1 + .05);
+  if (!host) return [mid, mid];
+  let lo = host.s0, hi = host.s1;
+  mid = clamp(mid, lo + .01, hi - .01);
+  const block = (a0, a1) => { if (a1 <= mid) lo = Math.max(lo, a1); else if (a0 >= mid) hi = Math.min(hi, a0); else lo = hi = mid; };
+  const hits = (x0, z0, x1, z1, ry0, ry1) => {
+    const p0 = az ? x0 : z0, p1 = az ? x1 : z1;
+    if (p1 > band[0] + .01 && p0 < band[1] - .01 && ry1 > y0 && ry0 < y1) block(az ? z0 : x0, az ? z1 : x1);
+  };
+  WALLS.forEach((o, i) => { if (o.id && ARCH.gone.includes(o.id)) return; const w = wallInfo(o, i), r = wallRect(w, w.s0, w.s1); hits(r.x0, r.z0, r.x1, r.z1, BOT, w.hh); });
+  for (const o of host.w.ops) if (o.k !== 'win') block(o.a, o.b);   // keep doorways clear
+  for (const [x0, z0, x1, z1, cy0, cy1, , id] of CABS) if (!isOff(id)) hits(x0, z0, x1, z1, cy0, cy1);
+  for (const [x0, z0, x1, z1] of SHAFTS) hits(x0, z0, x1, z1, BOT, H);
   return [lo, hi];
 }
-function fitKitchen(K) {                                   // keep every part on its run and in a sensible range
+function snapRun(p) {                                      // the wall face nearest a floor point, if the point is on its room side
+  let best = null;
+  for (const f of wallFaces()) {
+    const az = ALONG_Z(f.side), along = az ? p.z : p.x, dist = ((az ? p.x : p.z) - f.face) * OUT(f.side);
+    if (dist < -.05 || dist > 1.2 || along < f.s0 - .1 || along > f.s1 + .1) continue;
+    const q = f.face + OUT(f.side) * .3;
+    if (!inPoly(INSIDE, az ? q : along, az ? along : q)) continue;   // the outside of an outer wall doesn't count
+    if (!best || dist < best.dist) best = { ...f, dist, along };
+  }
+  return best;
+}
+function oppositeFace(side, face, mid) {                   // the wall across the room from a run
+  const want = { W: 'E', E: 'W', N: 'S', S: 'N' }[side];
+  let best = null;
+  for (const f of wallFaces()) {
+    if (f.side !== want || mid < f.s0 || mid > f.s1) continue;
+    const across = (f.face - face) * OUT(side);
+    if (across > .5 && (!best || across < best.across)) best = { ...f, across };
+  }
+  return best;
+}
+function placeRun(K, which, side, face, mid, len) {        // put the counter or the wall units on a wall face, as long as it allows
+  const c = which === 'counter', [lo, hi] = runGap(side, face, mid, c ? K.d : K.ud, c ? 0 : K.uy0, c ? K.h : K.uy1);
+  if (hi - lo < (c ? .6 : .3)) return false;
+  const L = Math.min(len, hi - lo), s0 = clamp(mid - L / 2, lo, hi - L);
+  if (c) Object.assign(K, { side, face, len: L, c0: s0 }); else Object.assign(K, { uside: side, uface: face, ulen: L, u0: s0 });
+  return true;
+}
+function hasFace(side, face, mid) { return wallFaces().some(f => f.side === side && Math.abs(f.face - face) < .02 && mid > f.s0 - .05 && mid < f.s1 + .05); }
+function fitKitchen(K) {                                   // keep every part on its wall and in a sensible range
   K.d = clamp(K.d, .4, 1); K.h = clamp(K.h, .7, 1); K.ud = clamp(K.ud, .25, .5);
-  let [lo, hi] = kitchenGap(K.c0 + K.len / 2, 5.13, 5.13 + K.d, 0, K.h);
-  K.len = clamp(K.len, .6, hi - lo); K.c0 = clamp(K.c0, lo, hi - K.len);
-  [lo, hi] = kitchenGap(K.u0 + K.ulen / 2, 5.13, 5.13 + K.ud, K.uy0, K.uy1);
-  K.ulen = clamp(K.ulen, .3, hi - lo); K.u0 = clamp(K.u0, lo, hi - K.ulen);
+  if (!hasFace(K.side, K.face, K.c0 + K.len / 2)) for (const k of ['side', 'face', 'c0', 'len']) K[k] = KDEF[k];        // its wall was removed
+  if (!hasFace(K.uside, K.uface, K.u0 + K.ulen / 2)) for (const k of ['uside', 'uface', 'u0', 'ulen']) K[k] = KDEF[k];
   K.uy1 = clamp(K.uy1, 1.5, H); K.uy0 = clamp(K.uy0, K.h + .3, K.uy1 - .3);
+  let [lo, hi] = runGap(K.side, K.face, K.c0 + K.len / 2, K.d, 0, K.h);
+  K.len = clamp(K.len, .6, hi - lo); K.c0 = clamp(K.c0, lo, hi - K.len);
+  [lo, hi] = runGap(K.uside, K.uface, K.u0 + K.ulen / 2, K.ud, K.uy0, K.uy1);
+  K.ulen = clamp(K.ulen, .3, hi - lo); K.u0 = clamp(K.u0, lo, hi - K.ulen);
   K.sinkW = clamp(K.sinkW, .35, Math.min(1.2, K.len)); K.sink = clamp(K.sink, K.sinkW / 2, K.len - K.sinkW / 2);
   K.cookW = clamp(K.cookW, .3, Math.min(.9, K.len)); K.cook = clamp(K.cook, K.cookW / 2, K.len - K.cookW / 2);
+  const need = (K.sinkW + K.cookW) / 2 + .1;               // sink and induction side by side, never on top of each other
+  if (Math.abs(K.sink - K.cook) < need) {
+    const dir = K.cook >= K.sink ? 1 : -1, fits = c => c - K.cookW / 2 >= 0 && c + K.cookW / 2 <= K.len;
+    const c = [K.sink + dir * need, K.sink - dir * need].find(fits);
+    if (c !== undefined) K.cook = c;
+  }
 }
-const KEDIT = {                                            // title, note, fields: [label, key, shown as, saved as]
-  counter: ['Kitchen counter', 'Along the wall, measured from the kitchen window wall.', [['From window wall', 'c0', -WALL_IN], ['Length', 'len'], ['Depth', 'd'], ['Height', 'h']], ['c0', 'len', 'd', 'h']],
-  upper: ['Upper cabinets', 'Along the wall, measured from the kitchen window wall. Heights from the floor.', [['From window wall', 'u0', -WALL_IN], ['Length', 'ulen'], ['Depth', 'ud'], ['Bottom', 'uy0'], ['Top', 'uy1']], ['u0', 'ulen', 'ud', 'uy0', 'uy1']],
+const KEDIT = {                                            // title, note, fields: [label, key], keys that Reset restores
+  counter: ['Kitchen counter', 'Drag it to any wall, or along this one. Start is measured from the end of its free stretch of wall.', [['Start', 'c0'], ['Length', 'len'], ['Depth', 'd'], ['Height', 'h']], ['side', 'face', 'c0', 'len', 'd', 'h']],
+  upper: ['Upper cabinets', 'Drag them to any wall, or along this one. Start is measured from the end of the free stretch; heights from the floor.', [['Start', 'u0'], ['Length', 'ulen'], ['Depth', 'ud'], ['Bottom', 'uy0'], ['Top', 'uy1']], ['uside', 'uface', 'u0', 'ulen', 'ud', 'uy0', 'uy1']],
   sink: ['Sink and faucet', 'Position is the centre, from the start of the counter.', [['Position', 'sink'], ['Width', 'sinkW']], ['sink', 'sinkW']],
   cook: ['Induction and hood', 'Position is the centre, from the start of the counter.', [['Position', 'cook'], ['Width', 'cookW']], ['cook', 'cookW']],
 };
@@ -1376,9 +1450,15 @@ function renderEdit() {
   } else if (KEDIT[k]) {
     const [title, note, fields, keys] = KEDIT[k], K = ARCH.k;
     eTitle.textContent = title; eNote.textContent = note;
-    for (const [label, key, shift = 0] of fields) stepRow(label, (K[key] + shift) * 100, v => { K[key] = v / 100 - shift; fitKitchen(K); saveArch(); buildStructure(); renderEdit(); });
-    actionRow([...(offId ? [[offId === 'counter' ? 'Put away (with sink and induction)' : 'Put away', () => away(offId), true]] : []),
-      ['Reset', () => { for (const key of keys) K[key] = KDEF[key]; fitKitchen(K); saveArch(); buildStructure(); renderEdit(); }, true]]);
+    const lo0 = k === 'counter' ? runGap(K.side, K.face, K.c0 + K.len / 2, K.d, 0, K.h)[0] : k === 'upper' ? runGap(K.uside, K.uface, K.u0 + K.ulen / 2, K.ud, K.uy0, K.uy1)[0] : 0;
+    for (const [label, key] of fields) { const shift = key === 'c0' || key === 'u0' ? -lo0 : 0; stepRow(label, (K[key] + shift) * 100, v => { K[key] = v / 100 - shift; if (key === 'len' || key === 'ulen') K[key + 'Want'] = K[key]; fitKitchen(K); saveArch(); buildStructure(); renderEdit(); }); }
+    const across = () => {                                 // straight over to the wall across the room
+      const c = k === 'counter', side = c ? K.side : K.uside, face = c ? K.face : K.uface, mid = c ? K.c0 + K.len / 2 : K.u0 + K.ulen / 2, f = oppositeFace(side, face, mid);
+      if (!f || !placeRun(K, k, f.side, f.face, mid, c ? K.lenWant || KDEF.len : K.ulenWant || KDEF.ulen)) { toast('No free wall straight across from here.'); return; }
+      fitKitchen(K); saveArch(); buildStructure(); renderEdit();
+    };
+    actionRow([...(offId ? [['Opposite wall', across], [offId === 'counter' ? 'Put away (with sink and induction)' : 'Put away', () => away(offId), true]] : []),
+      ['Reset', () => { for (const key of keys) K[key] = KDEF[key]; delete K[k === 'upper' ? 'ulenWant' : 'lenWant']; fitKitchen(K); saveArch(); buildStructure(); renderEdit(); }, true]]);
   } else if (k === 'win') {
     const inf = winInfo(edSel.id); if (!inf) { closeEdit(); return; }
     const c = inf.cur, home = (inf.op.a + inf.op.b) / 2;
