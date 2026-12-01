@@ -26,6 +26,8 @@ body{margin:0;overflow:hidden;background:radial-gradient(130% 95% at 50% 38%,var
 #c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
 .top{position:fixed;top:max(14px,env(safe-area-inset-top));left:max(16px,env(safe-area-inset-left));right:16px;pointer-events:none}
 h1{margin:0;font-size:20px;line-height:1.1;font-weight:600;letter-spacing:-.01em}
+#ver{font-size:12px;font-weight:500;color:var(--sub);letter-spacing:0;vertical-align:2px}
+.foot{margin:4px 0 0;font-size:12px;color:var(--sub);text-align:center}
 .top p{margin:4px 0 0;font-size:13px;color:var(--sub)}
 #labels{position:fixed;inset:0;pointer-events:none;overflow:hidden}
 .lb{position:absolute;left:0;top:0;transition:opacity .15s;padding:4px 10px;border-radius:999px;background:var(--glass);color:var(--ink);font:600 13px/1.2 Archivo,system-ui,sans-serif;white-space:nowrap;box-shadow:0 2px 10px rgba(0,0,0,.10),inset 0 0 0 1px var(--line);will-change:transform}
@@ -101,6 +103,7 @@ body.walk #selbar{top:calc(max(14px,env(safe-area-inset-top)) + 96px)}
 .refs{display:flex;gap:8px;overflow-x:auto}
 .refs figure{margin:0;flex:none;display:grid;gap:4px;width:96px}
 .refs img{width:96px;height:72px;object-fit:contain;border-radius:10px;background:#fff;box-shadow:inset 0 0 0 1px var(--line)}
+.refs .nophoto{width:96px;height:72px;border-radius:10px;display:grid;place-items:center;font-size:12px;color:var(--sub);background:var(--card2)}
 .refs figcaption{font-size:11px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{height:36px;padding:0 12px;border-radius:999px;background:var(--card2);font-size:14px;font-weight:500}
@@ -116,7 +119,7 @@ body.walk #selbar{top:calc(max(14px,env(safe-area-inset-top)) + 96px)}
 <div id="labels"></div>
 <svg id="msvg" aria-hidden="true"></svg>
 <div id="mlabels"><div id="mpend" class="mp" hidden></div></div>
-<header class="top"><h1>Home 3D</h1><p id="hint">Drag to rotate · pinch to zoom · tap a door</p></header>
+<header class="top"><h1>Home 3D <span id="ver">v1.5</span></h1><p id="hint">Drag to rotate · pinch to zoom · tap a door</p></header>
 <div id="hud" hidden></div>
 <div id="joy" hidden><div id="knob"></div></div>
 <nav class="dock" aria-label="View controls">
@@ -153,6 +156,8 @@ body.walk #selbar{top:calc(max(14px,env(safe-area-inset-top)) + 96px)}
   </div>
   <p class="lbl">In this home</p>
   <div id="fList" class="items"></div>
+  <input id="fItemImg" type="file" accept="image/*" hidden>
+  <p class="foot" data-ver></p>
 </section>
 <section id="psheet" class="sheet" hidden aria-label="Photo">
   <div class="hd"><h2>Photo</h2><button class="x" data-close aria-label="Close">×</button></div>
@@ -169,6 +174,7 @@ body.walk #selbar{top:calc(max(14px,env(safe-area-inset-top)) + 96px)}
     <div class="row"><button id="sSave" class="btn">Save</button><button id="sClose" class="btn alt">Close</button></div>
   </div>
   <div class="row"><button id="pGen" class="btn">Generate photo</button><button id="pFlip" class="btn alt" hidden>Layout</button><button id="pSave" class="btn alt" hidden>Save</button></div>
+  <p class="foot" data-ver></p>
 </section>
 <div id="flash"></div>
 <div id="load">Loading 3D model…</div>
@@ -1026,6 +1032,14 @@ $('#tFurn').addEventListener('click', () => { renderList(); openSheet(fsheet); }
 /* furniture sheet: import a link, or type the size */
 const fUrl = $('#fUrl'), fMsg = $('#fMsg'), fName = $('#fName'), fW = $('#fW'), fD = $('#fD'), fH = $('#fH'), fC = $('#fC'), fImgNote = $('#fImgNote'), fImport = $('#fImport');
 const IMG_NOTE = 'Optional · used for AI photos';
+let photoFor = null;                                     // list item waiting for a new product photo
+const VERSION = $('#ver').textContent;
+for (const el of document.querySelectorAll('[data-ver]')) el.textContent = `Home 3D ${VERSION}`;
+$('#fItemImg').addEventListener('change', async e => {
+  const file = e.target.files && e.target.files[0], f = photoFor; e.target.value = ''; photoFor = null;
+  if (!file || !f) return;
+  try { f.img = await shrink(file, 1024); saveFurn(); renderList(); } catch (_) { fMsg.textContent = 'Couldn’t read that image.'; }
+});
 let form = {};
 const canShow = src => !!src && (src.startsWith('data:') || (!inClaude() && src.startsWith('https://')));
 function renderList() {
@@ -1036,7 +1050,8 @@ function renderList() {
     const sw = document.createElement('div'); sw.className = 'sw'; sw.style.backgroundColor = f.color;
     if (canShow(f.img)) sw.style.backgroundImage = `url("${f.img.replace(/["\\\n]/g, '')}")`;
     const tx = document.createElement('div'), b = document.createElement('b'), s = document.createElement('span');
-    b.textContent = f.name; s.textContent = `${cm(f.w)} × ${cm(f.d)} × ${cm(f.h)} cm${f.placed ? '' : ' · hidden'}`; tx.append(b, s);
+    const nt = (f.tiers || []).filter(t => t > 0).length, build = f.bays > 1 || nt > 1 ? ` · ${Math.max(1, f.bays || 1)}×${Math.max(1, nt)}` : '';
+    b.textContent = f.name; s.textContent = `${cm(f.w)} × ${cm(f.d)} × ${cm(f.h)} cm${build}${f.img ? '' : ' · no photo'}${f.placed ? '' : ' · hidden'}`; tx.append(b, s);
     const acts = document.createElement('div'); acts.className = 'acts';
     const tog = document.createElement('button'); tog.textContent = f.placed ? 'Hide' : 'Place';
     tog.addEventListener('click', ev => { ev.stopPropagation(); f.placed = !f.placed; if (f.placed) settle(f); else if (selected === f) selected = null; buildFurn(); saveFurn(); renderList(); updateHint(); });
@@ -1046,7 +1061,9 @@ function renderList() {
       if (!del.dataset.armed) { del.dataset.armed = '1'; del.textContent = 'Delete?'; setTimeout(() => { del.dataset.armed = ''; del.textContent = 'Delete'; }, 2500); return; }
       FURN = FURN.filter(o => o !== f); if (selected === f) selected = null; buildFurn(); saveFurn(); renderList(); updateHint();
     });
-    acts.append(tog, del); row.append(sw, tx, acts);
+    const ph = document.createElement('button'); ph.textContent = 'Photo'; ph.title = 'Add or replace its product photo';
+    ph.addEventListener('click', ev => { ev.stopPropagation(); photoFor = f; $('#fItemImg').click(); });
+    acts.append(ph, tog, del); row.append(sw, tx, acts);
     row.addEventListener('click', () => { if (f.placed) { select(f); closeSheets(); } });
     list.append(row);
   }
@@ -1309,11 +1326,15 @@ function openPhoto(s) {
   pInfo.textContent = s.boxes.length ? `In the frame: ${s.boxes.map(b => b.f.name).join(', ')}` : 'No furniture in the frame. The AI will style the room on its own.';
   const pRefs = $('#pRefs'); pRefs.textContent = '';             // the product photos the AI copies, so a wrong one is easy to spot
   for (const b of s.boxes) {
-    if (!b.ref || !canShow(b.f.img)) continue;
-    const fig = document.createElement('figure'), im = document.createElement('img'), cap = document.createElement('figcaption');
-    im.src = b.f.img; im.alt = ''; cap.textContent = b.f.name; fig.append(im, cap); pRefs.append(fig);
+    const fig = document.createElement('figure'), cap = document.createElement('figcaption');
+    if (b.ref && canShow(b.f.img)) { const im = document.createElement('img'); im.src = b.f.img; im.alt = ''; fig.append(im); }
+    else if (!b.ref) { const n = document.createElement('div'); n.className = 'nophoto'; n.textContent = 'No photo'; fig.append(n); }
+    else continue;
+    cap.textContent = b.f.name; fig.append(cap); pRefs.append(fig);
   }
   pRefs.hidden = !pRefs.children.length;
+  const missing = s.boxes.filter(b => !b.ref).map(b => b.f.name);
+  if (missing.length) pInfo.textContent += `. No product photo for ${missing.join(', ')}, so the AI has to guess its look. Add one in Furniture › Photo.`;
   renderChips(); aiSetup.hidden = true; pMsg.textContent = '';
   if (inClaude()) noteWithLink(pMsg, BLOCKED);
   else if (!getKey() || !getRelay()) showSetup(pMsg, 'Set up OpenAI once: your API key and relay URL.');
