@@ -1078,8 +1078,8 @@ fImport.addEventListener('click', async () => {
     fMsg.textContent = !info.w ? 'Found the product but not its size. Enter W, D and H.'
       : info.from === 'shop' ? 'Size taken from the product title (may be the inner size). Check it, then add it.' : 'Size read from the product page. Check it, then add it.';
   } else {
-    fMsg.textContent = inClaude() ? 'Link import works on the hosted copy of this page; claude.ai pages can’t open other sites. Enter the size below.'
-      : getKey() ? `Couldn’t read that page${err ? ` (${err})` : ''}. Enter the size below.`
+    if (inClaude()) { noteWithLink(fMsg, 'Link import works on the hosted copy of this page; claude.ai pages can’t open other sites. Enter the size below, or'); return; }
+    fMsg.textContent = getKey() ? `Couldn’t read that page${err ? ` (${err})` : ''}. Enter the size below.`
       : 'Couldn’t read that shop directly. Add a Gemini key in the Photo panel to read any page, or enter the size below.';
   }
 });
@@ -1187,7 +1187,8 @@ const STYLES = [
 const MODELS = [['Nano Banana 2', 'gemini-3.1-flash-image', '1K'], ['Nano Banana Pro', 'gemini-3-pro-image', '2K']];
 const pcfg = Object.assign({ style: STYLES[0][0], model: MODELS[0][1] }, load('home3d.photo', {}));
 const pImg = $('#pImg'), pInfo = $('#pInfo'), pMsg = $('#pMsg'), pGen = $('#pGen'), pFlip = $('#pFlip'), pSave = $('#pSave'), pKeyRow = $('#pKeyRow'), pKey = $('#pKey');
-const BLOCKED = 'AI photos run on the hosted copy of this page. Pages inside claude.ai can’t reach Google.';
+const BLOCKED = 'AI photos run on the hosted copy of this page. Pages inside claude.ai can’t reach Google.', HOSTED = 'https://greathahn.github.io/virtual/home3d.html';
+function noteWithLink(el, text) { el.textContent = `${text} `; const a = document.createElement('a'); a.href = HOSTED; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Open hosted copy'; a.style.color = 'inherit'; a.style.fontWeight = '600'; el.append(a); }
 let shot = null, busy = false;
 const getKey = () => { try { return (ST && ST.getItem('home3d.gkey')) || ''; } catch (_) { return ''; } };
 function chipRow(el, items, cur, onPick) {
@@ -1209,7 +1210,7 @@ function openPhoto(s) {
   shot = s; pImg.src = s.url; pFlip.hidden = pSave.hidden = true; pGen.textContent = 'Generate photo';
   pInfo.textContent = s.boxes.length ? `In the frame: ${s.boxes.map(b => b.f.name).join(', ')}` : 'No furniture in the frame. The AI will style the room on its own.';
   renderChips(); pKeyRow.hidden = inClaude() || !!getKey();
-  pMsg.textContent = inClaude() ? BLOCKED : '';
+  if (inClaude()) noteWithLink(pMsg, BLOCKED); else pMsg.textContent = '';
   openSheet(psheet);
 }
 $('#pKeySave').addEventListener('click', () => {
@@ -1243,7 +1244,7 @@ function buildPrompt(s) {
 }
 pGen.addEventListener('click', async () => {
   if (!shot || busy) return;
-  if (inClaude()) { pMsg.textContent = BLOCKED; return; }
+  if (inClaude()) { noteWithLink(pMsg, BLOCKED); return; }
   const key = getKey();
   if (!key) { pKeyRow.hidden = false; pMsg.textContent = 'Add a Gemini API key (from aistudio.google.com/apikey). It stays on this device.'; pKey.focus(); return; }
   busy = true; pGen.disabled = true; pMsg.textContent = 'Composing your photo… about 10 to 40 seconds.';
