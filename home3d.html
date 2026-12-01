@@ -97,6 +97,7 @@ body.walk #selbar{top:calc(max(14px,env(safe-area-inset-top)) + 96px)}
 .item span{font-size:13px;color:var(--sub)}
 .acts{display:flex;gap:4px}
 .acts button{height:36px;padding:0 10px;font-size:13px;font-weight:500;background:var(--card2)}
+#fImgPrev{width:44px;height:44px;object-fit:contain;border-radius:8px;background:#fff;box-shadow:inset 0 0 0 1px var(--line)}
 .file{display:inline-flex;align-items:center;height:44px;padding:0 14px;border-radius:12px;background:var(--card2);font-weight:600;font-size:15px;cursor:pointer}
 .shot{border-radius:12px;overflow:hidden;background:#111}
 .shot img{display:block;width:100%}
@@ -119,7 +120,7 @@ body.walk #selbar{top:calc(max(14px,env(safe-area-inset-top)) + 96px)}
 <div id="labels"></div>
 <svg id="msvg" aria-hidden="true"></svg>
 <div id="mlabels"><div id="mpend" class="mp" hidden></div></div>
-<header class="top"><h1>Home 3D <span id="ver">v1.5</span></h1><p id="hint">Drag to rotate · pinch to zoom · tap a door</p></header>
+<header class="top"><h1>Home 3D <span id="ver">v1.6</span></h1><p id="hint">Drag to rotate · pinch to zoom · tap a door</p></header>
 <div id="hud" hidden></div>
 <div id="joy" hidden><div id="knob"></div></div>
 <nav class="dock" aria-label="View controls">
@@ -151,7 +152,7 @@ body.walk #selbar{top:calc(max(14px,env(safe-area-inset-top)) + 96px)}
     <p id="fMsg" class="note"></p>
     <input id="fName" type="text" placeholder="Name" autocomplete="off">
     <div class="dims"><label>W cm<input id="fW" type="number" inputmode="decimal" min="1"></label><label>D cm<input id="fD" type="number" inputmode="decimal" min="1"></label><label>H cm<input id="fH" type="number" inputmode="decimal" min="1"></label><label>Color<input id="fC" type="color" value="#c9ccc9"></label></div>
-    <div class="row"><label class="file" for="fImg">Product photo</label><input id="fImg" type="file" accept="image/*" hidden><span id="fImgNote" class="note">Optional · used for AI photos</span></div>
+    <div class="row"><label class="file" for="fImg">Product photo</label><input id="fImg" type="file" accept="image/*" hidden><img id="fImgPrev" alt="" hidden><span id="fImgNote" class="note">Optional · used for AI photos</span></div>
     <button id="fAdd" class="btn">Add to room</button>
   </div>
   <p class="lbl">In this home</p>
@@ -1033,6 +1034,7 @@ $('#tFurn').addEventListener('click', () => { renderList(); openSheet(fsheet); }
 const fUrl = $('#fUrl'), fMsg = $('#fMsg'), fName = $('#fName'), fW = $('#fW'), fD = $('#fD'), fH = $('#fH'), fC = $('#fC'), fImgNote = $('#fImgNote'), fImport = $('#fImport');
 const IMG_NOTE = 'Optional · used for AI photos';
 let photoFor = null;                                     // list item waiting for a new product photo
+function showPrev(src) { const im = $('#fImgPrev'); im.hidden = !canShow(src); if (!im.hidden) im.src = src; else im.removeAttribute('src'); }
 const VERSION = $('#ver').textContent;
 for (const el of document.querySelectorAll('[data-ver]')) el.textContent = `Home 3D ${VERSION}`;
 $('#fItemImg').addEventListener('change', async e => {
@@ -1081,12 +1083,20 @@ function parseDims(t) {                                    // "W(750+750+750)XD3
   if (parts && parts[1].length > 1) out.tiers = parts[1].map(n => Math.round(n * k * 1000) / 10);   // "H(350+175)": tiers in cm, bottom first
   return out;
 }
+async function getVia(u) {                                 // a shop URL directly, or through the relay when the shop blocks web pages
+  const relay = getRelay();
+  for (const v of [u, relay && `${relay}/page?url=${encodeURIComponent(u)}`]) {
+    if (!v) continue;
+    try { const r = await fetch(v); if (r.ok) return r; } catch (_) {}
+  }
+  return null;
+}
 async function fromShopify(url) {                          // most shops: /products/<handle>.js is public JSON
   const u = new URL(url), m = u.pathname.match(/\/products\/([^/?#]+)/);
   if (!m) return null;
-  const r = await fetch(`${u.origin}/products/${m[1]}.js`);
-  if (!r.ok) return null;
-  const j = await r.json();
+  const r = await getVia(`${u.origin}/products/${m[1]}.js`);
+  const j = r && await r.json().catch(() => null);
+  if (!j || !j.title) return null;
   const desc = String(j.description || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
   const dims = parseDims(desc) || parseDims(j.title || '');
   let img = j.featured_image || (j.images && j.images[0]) || '';
@@ -1139,7 +1149,7 @@ bays: how many equal sections it is divided into across the front (1 if it isn't
 design: one or two plain sentences on what it looks like as sold: its form, bays and tiers, what fills each tier (doors, drawers, open shelves, glass), handles or other hardware, frame, base or legs, and materials. Only state what the page says or clearly implies.
 
 ${text}`;
-  const j = await openai('/v1/responses', key, { model: TEXT_MODEL, input: prompt });
+  const j = await openai('/v1/responses', key, { model: TEXT_MODEL, input: prompt, store: false });
   const txt = j.output_text || (j.output || []).flatMap(o => o.content || []).map(c => c.text || '').join('');
   const o = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1));
   const n = v => (+v > 0 ? +v / 100 : 0);
@@ -1155,12 +1165,13 @@ fImport.addEventListener('click', async () => {
   let info = null, err = '', reach = false;
   try { info = await fromShopify(url); } catch (_) {}
   if (getKey() && !inClaude()) {                           // the model reads the page's overall size, which beats a size in the title
-    fMsg.textContent = 'Reading the size from the page…';
+    fMsg.textContent = 'Reading the size with AI…';
     try {
       const g = await fromOpenAI(url, getKey(), info && info.text);
       if (g) { info = info || {}; for (const [k, v] of Object.entries(g)) if (v) info[k] = v; if (g.w) info.from = 'page'; }
       else if (!getRelay()) { reach = true; err = 'this shop needs your relay'; }
-    } catch (e) { err = e.message; reach = !!e.reach; }
+      else err = 'the relay couldn’t open the page';
+    } catch (e) { err = `AI: ${e.message}`; reach = !!e.reach; }
   }
   fImport.disabled = false;
   if (info) {
@@ -1168,9 +1179,10 @@ fImport.addEventListener('click', async () => {
     if (info.w) { fW.value = cm(info.w); fD.value = cm(info.d); fH.value = cm(info.h); }
     if (info.color) fC.value = info.color;
     form.img = info.img || ''; form.colorName = info.colorName || ''; form.design = info.design || ''; form.bays = info.bays || 0; form.tiers = info.tiers || [];
-    fImgNote.textContent = info.img ? 'Photo found on the page' : IMG_NOTE;
+    fImgNote.textContent = info.img ? 'Photo found on the page' : IMG_NOTE; showPrev(form.img);
     fMsg.textContent = !info.w ? 'Found the product but not its size. Enter W, D and H.'
       : info.from === 'shop' ? 'Size taken from the product title (may be the inner size). Check it, then add it.' : 'Size read from the product page. Check it, then add it.';
+    if (err && !reach && info.from !== 'page') fMsg.textContent += ` (Full page not read: ${err.replace(/\.+$/, '')}.)`;
     if (reach) { fMsg.textContent += getRelay() ? ' Couldn’t reach your relay to read the full page; check its URL below.' : ' Add your relay below to read the full page.'; showSetup(fMsg); }
   } else {
     if (inClaude()) { noteWithLink(fMsg, 'Link import works on the hosted copy of this page; claude.ai pages can’t open other sites. Enter the size below, or'); return; }
@@ -1188,7 +1200,7 @@ async function shrink(blob, max) {                         // downscale photos t
 $('#fImg').addEventListener('change', async e => {
   const file = e.target.files && e.target.files[0]; e.target.value = '';
   if (!file) return;
-  try { form.img = await shrink(file, 1024); fImgNote.textContent = 'Photo added'; } catch (_) { fImgNote.textContent = 'Couldn’t read that image'; }
+  try { form.img = await shrink(file, 1024); fImgNote.textContent = 'Photo added'; showPrev(form.img); } catch (_) { fImgNote.textContent = 'Couldn’t read that image'; }
 });
 function spawnPoint() {                                    // drop new boxes where the view is looking
   const p = floorPoint(innerWidth / 2, innerHeight * .55);
@@ -1207,7 +1219,7 @@ $('#fAdd').addEventListener('click', () => {
   const f = { id: Date.now().toString(36), name: fName.value.trim() || 'Furniture', url: form.url || '', w, d, h, color: fC.value, colorName: form.colorName || '', img: form.img || '',
     design: form.design || '', bays: form.bays || 0, tiers: form.tiers || [], placed: true, x: p.x, z: p.z, rot: mode === 'walk' ? facingRot() : 0 };
   settle(f); FURN.push(f); buildFurn(); saveFurn(); select(f); closeSheets();
-  form = {}; fUrl.value = fName.value = fW.value = fD.value = fH.value = ''; fMsg.textContent = ''; fImgNote.textContent = IMG_NOTE;
+  form = {}; fUrl.value = fName.value = fW.value = fD.value = fH.value = ''; fMsg.textContent = ''; fImgNote.textContent = IMG_NOTE; showPrev('');
 });
 
 /* ───────── camera: walk mode frames the shot ───────── */
