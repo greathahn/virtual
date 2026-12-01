@@ -137,7 +137,7 @@ body.walk #selbar{top:calc(max(14px,env(safe-area-inset-top)) + 96px)}
 <div id="labels"></div>
 <svg id="msvg" aria-hidden="true"></svg>
 <div id="mlabels"><div id="mpend" class="mp" hidden></div></div>
-<header class="top"><h1>Home 3D <span id="ver">v2.1</span></h1><p id="hint">Drag to rotate · pinch to zoom · tap a door</p></header>
+<header class="top"><h1>Home 3D <span id="ver">v2.2</span></h1><p id="hint">Drag to rotate · pinch to zoom · tap a door</p></header>
 <div id="hud" hidden></div>
 <div id="joy" hidden><div id="knob"></div></div>
 <nav class="dock" aria-label="View controls">
@@ -413,7 +413,7 @@ const BALC_DEF = { type: 'swing', hinge: 'right', into: 'balcony' };   // handle
 const balcCfg = () => ({ ...BALC_DEF, ...(ARCH.door.balcony || {}) });
 const saveArch = () => store('home3d.arch', ARCH);
 const doorState = new Map();                               // open or shut, kept across rebuilds
-let editOn = false, edSel = null;                         // edit mode, and what it has selected
+let editOn = false, edSel = null, edrag = null;           // edit mode, what it has selected, and a drag in progress
 const EDIT_MAT = new THREE.MeshBasicMaterial({ color: 0x1f6feb, transparent: true, opacity: .12, depthWrite: false });
 const EDIT_ON = new THREE.MeshBasicMaterial({ color: 0x1f6feb, transparent: true, opacity: .38, depthWrite: false });
 const EDIT_GONE = new THREE.MeshBasicMaterial({ color: 0xe8590c, transparent: true, opacity: .22, depthWrite: false });
@@ -876,7 +876,7 @@ function updateMeasures() {
   mpend.hidden = !show;
 }
 function updateHint() {
-  hint.textContent = editOn ? (edSel ? 'Change it below, or tap something else' : 'Tap the kitchen, a window, a door or a short wall · orange = put away')
+  hint.textContent = editOn ? (edSel ? (edSel.kind === 'counter' || edSel.kind === 'upper' ? 'Drag the middle to move it, an end to stretch it' : EDRAG.has(edSel.kind) ? 'Drag it along the wall, or change it below' : 'Change it below, or tap something else') : 'Tap the kitchen, a window, a door or a short wall · orange = put away')
     : measureOn
     ? (pending ? 'Now tap the end point' : 'Tap a start point, then the end point')
     : selected ? 'Drag the box to move it'
@@ -969,6 +969,13 @@ const shown = o => { for (; o; o = o.parent) if (!o.visible) return false; retur
 let tap = null;
 canvas.addEventListener('pointerdown', e => {
   tap = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId };
+  if (editOn && !edrag) {                                  // edit mode: grabbing the kitchen or a window slides it along its wall
+    const hit = pick(e.clientX, e.clientY), ed = hit && hit.object.userData.edit;
+    if (ed && !ed.gone && EDRAG.has(ed.kind)) {
+      edSel = { kind: ed.kind, id: ed.id }; markEdit(); renderEdit(); updateHint();
+      if (startEditDrag(e, hit, ed)) return;
+    }
+  }
   if (!measureOn && !drag && !editOn) {                    // grabbing a furniture box drags it instead of the view
     const hit = pick(e.clientX, e.clientY), f = hit && hit.object.userData.furn;
     if (f) {
@@ -982,6 +989,7 @@ canvas.addEventListener('pointerdown', e => {
   if (mode === 'walk') { looks.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { canvas.setPointerCapture(e.pointerId); } catch (_) {} }
 });
 canvas.addEventListener('pointermove', e => {
+  if (edrag && e.pointerId === edrag.id) { e.stopImmediatePropagation(); moveEditDrag(e); return; }
   if (drag && e.pointerId === drag.id) { e.stopImmediatePropagation(); dragTo(e); return; }   // runs before OrbitControls' own handler
   const p = looks.get(e.pointerId);
   if (!p || mode !== 'walk') return;
@@ -990,9 +998,10 @@ canvas.addEventListener('pointermove', e => {
   p.x = e.clientX; p.y = e.clientY;
 });
 const endLook = e => looks.delete(e.pointerId);
-canvas.addEventListener('pointercancel', e => { endLook(e); if (drag && e.pointerId === drag.id) { if (drag.moved) saveFurn(); drag = null; } });
+canvas.addEventListener('pointercancel', e => { endLook(e); if (edrag && e.pointerId === edrag.id) endEditDrag(); if (drag && e.pointerId === drag.id) { if (drag.moved) saveFurn(); drag = null; } });
 canvas.addEventListener('pointerup', e => {
   endLook(e);
+  if (edrag && e.pointerId === edrag.id) { endEditDrag(); tap = null; return; }
   if (drag && e.pointerId === drag.id) { if (drag.moved) saveFurn(); drag = null; tap = null; return; }
   if (!tap || tap.id !== e.pointerId) return;
   const moved = Math.hypot(e.clientX - tap.x, e.clientY - tap.y), dur = performance.now() - tap.t; tap = null;
@@ -1216,6 +1225,52 @@ function revealEdit() {                                    // pan so the selecte
   const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1), d = up.multiplyScalar(-(sy - goal) * per);
   flyTo({ p: camera.position.clone().add(d), t: controls.target.clone().add(d) }, 450);
 }
+const EDRAG = new Set(['counter', 'upper', 'sink', 'cook', 'win']);
+function startEditDrag(e, hit, ed) {                       // grab a kitchen part or a window; it slides along its wall
+  const p = floorPoint(e.clientX, e.clientY, hit.point.y); if (!p) return false;
+  const K = ARCH.k, X = 5.13, z = hit.point.z;
+  const [a, b] = ed.kind === 'counter' ? [K.c0, K.c0 + K.len] : ed.kind === 'upper' ? [K.u0, K.u0 + K.ulen] : [0, 0];
+  const grip = b - a > .9 ? Math.min(.3, (b - a) / 4) : 0;   // grab near an end to stretch or shorten it, the middle to move it
+  edrag = { id: e.pointerId, y: hit.point.y, p0: p, p, k: { ...K }, moved: false, raf: 0,
+    end: grip && z - a < grip ? 'a' : grip && b - z < grip ? 'b' : '',
+    win: ed.kind === 'win' ? winInfo(ed.id) : null,
+    gap: ed.kind === 'counter' ? kitchenGap(K.c0 + K.len / 2, X, X + K.d, 0, K.h) : ed.kind === 'upper' ? kitchenGap(K.u0 + K.ulen / 2, X, X + K.ud, K.uy0, K.uy1) : null };
+  try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+  return true;
+}
+function moveEditDrag(e) {
+  const p = floorPoint(e.clientX, e.clientY, edrag.y);
+  if (!p || p.distanceTo(camera.position) > 40) return;
+  edrag.p = p; edrag.moved = true;
+  if (!edrag.raf) edrag.raf = requestAnimationFrame(applyEditDrag);
+}
+function applyEditDrag() {
+  if (!edrag || !edSel) return;
+  edrag.raf = 0;
+  const kind = edSel.kind, dx = edrag.p.x - edrag.p0.x, dz = edrag.p.z - edrag.p0.z;
+  if (kind === 'win') {
+    const inf = edrag.win, c = inf.cur, half = (c.b - c.a) / 2;
+    const mid = clamp((c.a + c.b) / 2 + (inf.w.horiz ? dx : dz), inf.lo + half, inf.hi - half);
+    ARCH.win[edSel.id] = { ...c, a: mid - half, b: mid + half };
+  } else {
+    const K = ARCH.k, B = edrag.k, g = edrag.gap, end = edrag.end;
+    if (kind === 'counter' && end === 'a') { K.c0 = clamp(B.c0 + dz, g[0], B.c0 + B.len - .6); K.len = B.c0 + B.len - K.c0; K.sink = B.sink - (K.c0 - B.c0); K.cook = B.cook - (K.c0 - B.c0); }
+    else if (kind === 'counter' && end === 'b') K.len = clamp(B.len + dz, .6, g[1] - B.c0);
+    else if (kind === 'counter') K.c0 = clamp(B.c0 + dz, g[0], g[1] - K.len);
+    else if (kind === 'upper' && end === 'a') { K.u0 = clamp(B.u0 + dz, g[0], B.u0 + B.ulen - .3); K.ulen = B.u0 + B.ulen - K.u0; }
+    else if (kind === 'upper' && end === 'b') K.ulen = clamp(B.ulen + dz, .3, g[1] - B.u0);
+    else if (kind === 'upper') K.u0 = clamp(B.u0 + dz, g[0], g[1] - K.ulen);
+    else if (kind === 'sink') K.sink = B.sink + dz;
+    else if (kind === 'cook') K.cook = B.cook + dz;
+    fitKitchen(K);
+  }
+  buildStructure(); renderEdit();
+}
+function endEditDrag() {
+  if (edrag.raf) { cancelAnimationFrame(edrag.raf); applyEditDrag(); }
+  if (edrag.moved) saveArch(); else requestAnimationFrame(revealEdit);
+  edrag = null;
+}
 function closeEdit() { if (esheet) esheet.hidden = true; edSel = null; markEdit(); if (editOn) updateHint(); }
 function setEdit(on) {
   editOn = on; tEdit.setAttribute('aria-pressed', String(on)); editGroup.visible = on;
@@ -1225,11 +1280,24 @@ function setEdit(on) {
 tEdit.addEventListener('click', () => setEdit(!editOn));
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
 const WALL_IN = .11;                                       // inner face of the kitchen window wall
-function fitKitchen(K) {                                   // keep every part on the run and in a sensible range
-  const lo = WALL_IN, hi = 5.29;
+function kitchenGap(mid, x0, x1, y0, y1) {                 // free stretch of the west wall around mid, between walls and built-ins
+  let lo = WALL_IN, hi = 5.29;
+  mid = clamp(mid, lo + .01, hi - .01);
+  const block = (z0, z1) => { if (z1 <= mid) lo = Math.max(lo, z1); else if (z0 >= mid) hi = Math.min(hi, z0); };
+  WALLS.forEach((o, i) => {
+    if (o.id && ARCH.gone.includes(o.id)) return;
+    const w = wallInfo(o, i); if (!w.horiz || w.hh <= y0) return;
+    const r = wallRect(w, w.s0, w.s1); if (r.x1 > x0 + .01 && r.x0 < x1 - .01) block(r.z0, r.z1);
+  });
+  for (const [cx0, cz0, cx1, cz1, cy0, cy1, , id] of CABS) if (!isOff(id) && cx1 > x0 + .01 && cx0 < x1 - .01 && cy1 > y0 && cy0 < y1) block(cz0, cz1);
+  return [lo, hi];
+}
+function fitKitchen(K) {                                   // keep every part on its run and in a sensible range
+  K.d = clamp(K.d, .4, 1); K.h = clamp(K.h, .7, 1); K.ud = clamp(K.ud, .25, .5);
+  let [lo, hi] = kitchenGap(K.c0 + K.len / 2, 5.13, 5.13 + K.d, 0, K.h);
   K.len = clamp(K.len, .6, hi - lo); K.c0 = clamp(K.c0, lo, hi - K.len);
-  K.d = clamp(K.d, .4, 1); K.h = clamp(K.h, .7, 1);
-  K.ulen = clamp(K.ulen, .3, hi - lo); K.u0 = clamp(K.u0, lo, hi - K.ulen); K.ud = clamp(K.ud, .25, .5);
+  [lo, hi] = kitchenGap(K.u0 + K.ulen / 2, 5.13, 5.13 + K.ud, K.uy0, K.uy1);
+  K.ulen = clamp(K.ulen, .3, hi - lo); K.u0 = clamp(K.u0, lo, hi - K.ulen);
   K.uy1 = clamp(K.uy1, 1.5, H); K.uy0 = clamp(K.uy0, K.h + .3, K.uy1 - .3);
   K.sinkW = clamp(K.sinkW, .35, Math.min(1.2, K.len)); K.sink = clamp(K.sink, K.sinkW / 2, K.len - K.sinkW / 2);
   K.cookW = clamp(K.cookW, .3, Math.min(.9, K.len)); K.cook = clamp(K.cook, K.cookW / 2, K.len - K.cookW / 2);
