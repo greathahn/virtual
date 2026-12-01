@@ -85,6 +85,12 @@ body.walk #selbar{top:calc(max(14px,env(safe-area-inset-top)) + 96px)}
 .btn{padding:0 16px;background:var(--on);color:var(--onInk);flex:none}
 .btn.alt{background:var(--card2);color:var(--ink)}
 .btn:disabled{opacity:.5}
+.btn.busy{opacity:1}
+.btn.busy::after{content:"";display:inline-block;width:13px;height:13px;margin-left:8px;vertical-align:-2px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.got{animation:got 1.4s ease-out}
+@keyframes got{from{background:#cfe3ff}}
+#toast{position:fixed;z-index:45;left:50%;top:calc(max(12px,env(safe-area-inset-top)) + 58px);transform:translateX(-50%);max-width:min(92vw,420px);padding:10px 14px;border-radius:12px;background:var(--on);color:var(--onInk);font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.2)}
 .note{margin:0;font-size:13px;color:var(--sub)}
 .note:empty{display:none}
 .note a{color:inherit;font-weight:600}
@@ -120,7 +126,7 @@ body.walk #selbar{top:calc(max(14px,env(safe-area-inset-top)) + 96px)}
 <div id="labels"></div>
 <svg id="msvg" aria-hidden="true"></svg>
 <div id="mlabels"><div id="mpend" class="mp" hidden></div></div>
-<header class="top"><h1>Home 3D <span id="ver">v1.7</span></h1><p id="hint">Drag to rotate · pinch to zoom · tap a door</p></header>
+<header class="top"><h1>Home 3D <span id="ver">v1.8</span></h1><p id="hint">Drag to rotate · pinch to zoom · tap a door</p></header>
 <div id="hud" hidden></div>
 <div id="joy" hidden><div id="knob"></div></div>
 <nav class="dock" aria-label="View controls">
@@ -178,6 +184,7 @@ body.walk #selbar{top:calc(max(14px,env(safe-area-inset-top)) + 96px)}
   <p class="foot" data-ver></p>
 </section>
 <div id="flash"></div>
+<div id="toast" hidden></div>
 <div id="load">Loading 3D model…</div>
 <script>setTimeout(function(){if(!window.__home3d){var l=document.getElementById('load');if(l)l.textContent='Couldn’t load the 3D engine. Check the connection and reload.';}},20000)</script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
@@ -957,16 +964,65 @@ function seamGeometry(f) {                                 // dark seams where a
   for (let i = 1; i < bays; i++) g.push(new THREE.PlaneGeometry(s, f.h / 2 - y0).translate(-f.w / 2 + i * f.w / bays, (y0 + f.h / 2) / 2, z));
   return mergeGeometries(g);
 }
+function kindOf(f) {                                       // what stand-in to draw: from the import, else from the name
+  const k = { table: 'table', desk: 'table', chair: 'chair', stool: 'chair', sofa: 'sofa', bed: 'bed', lamp: 'lamp' }[f.kind];
+  if (k || f.kind) return k || 'box';
+  const n = String(f.name || '').toLowerCase();
+  if (/lamp|조명|램프|스탠드/.test(n)) return 'lamp';
+  if (/sofa|couch|소파/.test(n)) return 'sofa';
+  if (/\bbed\b|침대/.test(n)) return 'bed';
+  if (/chair|stool|의자|체어|스툴/.test(n)) return 'chair';
+  if (/table|desk|식탁|테이블|책상/.test(n)) return 'table';
+  return 'box';
+}
+const topOf = f => f.top || (/ellipse|oval|타원/i.test(f.name || '') ? 'oval' : /round|circular|원형/i.test(f.name || '') ? 'round' : 'rect');
+function proxyGeometry(f, kind) {                          // a plain stand-in of the real size and rough shape, so the AI keeps the piece where it is
+  const { w, d, h } = f, g = [], y0 = -h / 2;
+  const box = (bw, bh, bd, x, y, z) => { if (bw > 0 && bh > 0 && bd > 0) g.push(new THREE.BoxGeometry(bw, bh, bd).translate(x, y, z)); };
+  const legs = (lh, ix, iz, s) => { for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(s, lh, s, sx * ix, y0 + lh / 2, sz * iz); };
+  if (kind === 'table') {
+    const t = Math.min(.04, h * .08), shape = topOf(f);
+    if (shape === 'rect') box(w, t, d, 0, h / 2 - t / 2, 0);
+    else g.push(new THREE.CylinderGeometry(.5, .5, t, 48).scale(w, 1, d).translate(0, h / 2 - t / 2, 0));
+    const k = shape === 'rect' ? 1 : .7;                   // legs sit well inside a curved top
+    legs(h - t, Math.max(0, w / 2 - .08) * k, Math.max(0, d / 2 - .08) * k, .035);
+  } else if (kind === 'chair') {
+    const sh = Math.min(.47, h * .55), t = .05;
+    box(w, t, d, 0, y0 + sh - t / 2, 0);
+    box(w, h - sh, .05, 0, y0 + sh + (h - sh) / 2, -d / 2 + .025);
+    legs(sh - t, w / 2 - .03, d / 2 - .03, .03);
+  } else if (kind === 'sofa') {
+    const ft = .06, sh = Math.min(.45, h * .55), aw = Math.min(.2, w * .12), ah = Math.min(h, sh + .2), bd = Math.min(.25, d * .3);
+    box(w, sh - ft, d, 0, y0 + ft + (sh - ft) / 2, 0);
+    box(w, h - sh, bd, 0, y0 + sh + (h - sh) / 2, -d / 2 + bd / 2);
+    for (const sx of [-1, 1]) box(aw, ah - sh, d, sx * (w / 2 - aw / 2), y0 + sh + (ah - sh) / 2, 0);
+    legs(ft, w / 2 - .06, d / 2 - .06, .04);
+  } else if (kind === 'bed') {
+    const mh = Math.min(.55, h * .5), hb = .08;
+    box(w, mh, d - hb, 0, y0 + mh / 2, hb / 2);
+    box(w, h, hb, 0, 0, -d / 2 + hb / 2);
+  } else if (kind === 'lamp') {
+    const r = Math.min(w, d) / 2, sh = Math.min(.35, h * .3);
+    g.push(new THREE.CylinderGeometry(r * .6, r * .6, .02, 32).translate(0, y0 + .01, 0));
+    g.push(new THREE.CylinderGeometry(.012, .012, h - sh, 12).translate(0, y0 + (h - sh) / 2, 0));
+    g.push(new THREE.CylinderGeometry(r * .55, r, sh, 32, 1, true).translate(0, h / 2 - sh / 2, 0));
+  }
+  return g.length ? mergeGeometries(g) : null;
+}
 function buildFurn() {
   for (const m of [...furnGroup.children]) { m.traverse(o => { o.geometry.dispose(); o.material.dispose(); }); furnGroup.remove(m); }
   for (const f of FURN) {
     f.mesh = null;
     if (!f.placed) continue;
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(f.w, f.h, f.d), new THREE.MeshStandardMaterial({ color: f.color, roughness: .5, metalness: .05, side: THREE.DoubleSide }));
+    const mat = new THREE.MeshStandardMaterial({ color: f.color, roughness: .5, metalness: .05, side: THREE.DoubleSide });
+    const kind = kindOf(f), pg = kind === 'box' ? null : proxyGeometry(f, kind);
+    // the box is what taps and drags hit; a shaped piece draws an invisible box and shows its stand-in instead
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(f.w, f.h, f.d), pg ? new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }) : mat);
     const edge = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), new THREE.LineBasicMaterial({ color: 0x2a2d32, transparent: true, opacity: .6 }));
     edge.raycast = () => {};
-    mesh.add(edge); mesh.castShadow = mesh.receiveShadow = true; mesh.userData.furn = f; f.mesh = mesh;
-    const sg = seamGeometry(f);
+    mesh.add(edge); mesh.castShadow = mesh.receiveShadow = !pg; mesh.userData = { furn: f, edge, mats: [mat], boxy: !pg }; f.mesh = mesh;
+    if (pg) { const part = new THREE.Mesh(pg, mat); part.castShadow = part.receiveShadow = true; part.raycast = () => {}; mesh.add(part); }
+    const sg = pg ? null : seamGeometry(f);
     if (sg) {
       const seam = new THREE.Mesh(sg, new THREE.MeshStandardMaterial({ color: new THREE.Color(f.color).multiplyScalar(.42), roughness: .6, side: THREE.DoubleSide }));
       seam.raycast = () => {}; seam.receiveShadow = true; mesh.add(seam);
@@ -978,9 +1034,9 @@ function buildFurn() {
 }
 function highlight() {
   for (const m of furnGroup.children) {
-    const on = m.userData.furn === selected;
-    m.material.emissive.setHex(on ? 0x1f6feb : 0); m.material.emissiveIntensity = on ? .3 : 0;
-    m.children[0].material.color.setHex(on ? 0x1f6feb : 0x2a2d32); m.children[0].material.opacity = on ? 1 : .6;
+    const on = m.userData.furn === selected, edge = m.userData.edge;
+    for (const mat of m.userData.mats) { mat.emissive.setHex(on ? 0x1f6feb : 0); mat.emissiveIntensity = on ? .3 : 0; }
+    edge.material.color.setHex(on ? 0x1f6feb : 0x2a2d32); edge.material.opacity = on ? 1 : .6; edge.visible = on || m.userData.boxy;
   }
   selbar.hidden = !selected;
   if (selected) { $('#sName').textContent = selected.name; $('#sDims').textContent = `${cm(selected.w)}×${cm(selected.d)}×${cm(selected.h)} cm`; }
@@ -1026,6 +1082,9 @@ $('#sX').addEventListener('click', () => select(null));
 const shade = $('#shade'), fsheet = $('#fsheet'), psheet = $('#psheet');
 const openSheet = s => { shade.hidden = false; s.hidden = false; };
 const closeSheets = () => { shade.hidden = fsheet.hidden = psheet.hidden = true; };
+let toastTimer = 0;
+function toast(text) { const t = $('#toast'); t.textContent = text; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 5000); }
+$('#toast').addEventListener('click', () => { $('#toast').hidden = true; });
 shade.addEventListener('click', closeSheets);
 for (const b of document.querySelectorAll('[data-close]')) b.addEventListener('click', closeSheets);
 $('#tFurn').addEventListener('click', () => { renderList(); openSheet(fsheet); });
@@ -1053,7 +1112,8 @@ function renderList() {
     if (canShow(f.img)) sw.style.backgroundImage = `url("${f.img.replace(/["\\\n]/g, '')}")`;
     const tx = document.createElement('div'), b = document.createElement('b'), s = document.createElement('span');
     const nt = (f.tiers || []).filter(t => t > 0).length, build = f.bays > 1 || nt > 1 ? ` · ${Math.max(1, f.bays || 1)}×${Math.max(1, nt)}` : '';
-    b.textContent = f.name; s.textContent = `${cm(f.w)} × ${cm(f.d)} × ${cm(f.h)} cm${build}${f.img ? '' : ' · no photo'}${f.placed ? '' : ' · hidden'}`; tx.append(b, s);
+    const kd = kindOf(f) === 'box' ? '' : ` · ${kindOf(f)}`;
+    b.textContent = f.name; s.textContent = `${cm(f.w)} × ${cm(f.d)} × ${cm(f.h)} cm${kd}${build}${f.img ? '' : ' · no photo'}${f.placed ? '' : ' · hidden'}`; tx.append(b, s);
     const acts = document.createElement('div'); acts.className = 'acts';
     const tog = document.createElement('button'); tog.textContent = f.placed ? 'Hide' : 'Place';
     tog.addEventListener('click', ev => { ev.stopPropagation(); f.placed = !f.placed; if (f.placed) settle(f); else if (selected === f) selected = null; buildFurn(); saveFurn(); renderList(); updateHint(); });
@@ -1145,9 +1205,10 @@ async function pageText(url, trace) {                      // the product page a
   return { img: /^https:\/\//.test(img) ? img : '', text: [`Title: ${doc.title || meta('og:title')}`, ld && `Structured data: ${ld}`, `Page text: ${body}`].filter(Boolean).join('\n').slice(0, 24000) };
 }
 const READ_SPEC = `Reply with ONLY one JSON object and nothing else:
-{"name": "brand and product name in English", "width_cm": 0, "depth_cm": 0, "height_cm": 0, "color_name": "default colour and finish in English", "color_hex": "#rrggbb", "image_url": "absolute https URL of the main product photo, or empty", "bays": 1, "tiers_cm": [], "design": "what it looks like"}
+{"name": "brand and product name in English", "width_cm": 0, "depth_cm": 0, "height_cm": 0, "color_name": "default colour and finish in English", "color_hex": "#rrggbb", "image_url": "absolute https URL of the main product photo, or empty", "bays": 1, "tiers_cm": [], "design": "what it looks like", "kind": "table", "top_shape": "rectangle"}
 Sizes are the overall outside dimensions of the item as sold in its default option: width is the longest side seen from the front, depth is front to back, height is floor to top. If the page gives module or inner sizes plus an overall size, use the overall size. Convert mm to cm. Use 0 for a size the page doesn't give.
 bays: how many equal sections it is divided into across the front (1 if it isn't divided). tiers_cm: the heights in cm of its stacked rows from bottom to top, not counting legs or feet (empty if it has no stacked rows).
+kind: one of table, desk, chair, stool, sofa, bed, lamp, cabinet, shelf, rug, other. top_shape: for a table or desk, rectangle, round or oval (an ellipse or superellipse is oval); otherwise empty.
 design: one or two plain sentences on what it looks like as sold: its form, bays and tiers, what fills each tier (doors, drawers, open shelves, glass), handles or other hardware, frame, base or legs, and materials. Only state what the page says or clearly implies.`;
 async function aiRead(url, key, text) {                    // with text: a small model reads it; without: a bigger model opens the page with web search
   const input = text ? `Below is the text of a furniture product page (${url}).\n${READ_SPEC}\n\n${text}`
@@ -1161,12 +1222,16 @@ async function aiRead(url, key, text) {                    // with text: a small
   const bays = Math.round(+o.bays), tiers = Array.isArray(o.tiers_cm) ? o.tiers_cm.map(Number).filter(t => t > 0) : [];
   return { name: String(o.name || ''), w: n(o.width_cm), d: n(o.depth_cm), h: n(o.height_cm), color: /^#[0-9a-f]{6}$/i.test(o.color_hex || '') ? o.color_hex : '', colorName: String(o.color_name || ''),
     img: /^https:\/\//.test(o.image_url || '') ? o.image_url : '',
-    bays: bays > 1 && bays <= 12 ? bays : 0, tiers: tiers.length > 1 && tiers.length <= 8 ? tiers : 0, design: String(o.design || '').slice(0, 400) };
+    bays: bays > 1 && bays <= 12 ? bays : 0, tiers: tiers.length > 1 && tiers.length <= 8 ? tiers : 0, design: String(o.design || '').slice(0, 400),
+    kind: /^(table|desk|chair|stool|sofa|bed|lamp|cabinet|shelf|rug|other)$/.test(o.kind || '') ? o.kind : '', top: { rectangle: 'rect', round: 'round', oval: 'oval' }[o.top_shape] || '' };
 }
 fImport.addEventListener('click', async () => {
   const url = fUrl.value.trim();
   if (!/^https?:\/\//i.test(url)) { fMsg.textContent = 'Paste the full product link (https://…).'; return; }
-  form = { url }; fImport.disabled = true; fMsg.textContent = 'Reading the product page…';
+  form = { url }; fImport.disabled = true; fImport.classList.add('busy');
+  let stage = 'Reading the product page';
+  const t0 = Date.now(), tick = () => { fMsg.textContent = `${stage}… ${Math.round((Date.now() - t0) / 1000)}s`; };
+  tick(); const timer = setInterval(tick, 1000);
   const trace = [];
   let info = null, reach = false;
   const take = g => {                                      // merge what AI read; an earlier photo wins (shop data, then the page's own)
@@ -1175,28 +1240,33 @@ fImport.addEventListener('click', async () => {
     for (const [k, v] of Object.entries(g)) if (v && !(k === 'img' && info.img)) info[k] = v;
     if (g.w) info.from = 'page';
   };
-  try { info = await fromShopify(url, trace); } catch (e) { trace.push(`shop data: ${clean(e.message)}`); }
-  if (getKey() && !inClaude()) {                           // AI reads the overall size, which beats a size in the title
-    const page = await pageText(url, trace).catch(e => { trace.push(`page: ${clean(e.message)}`); return null; });
+  const useAI = getKey() && !inClaude();
+  const [shop, page] = await Promise.all([                 // shop data and the page itself, fetched together
+    fromShopify(url, trace).catch(e => { trace.push(`shop data: ${clean(e.message)}`); return null; }),
+    useAI ? pageText(url, trace).catch(e => { trace.push(`page: ${clean(e.message)}`); return null; }) : null]);
+  info = shop;
+  if (useAI) {                                             // AI reads the overall size, which beats a size in the title
     if (page && page.img) { info = info || {}; if (!info.img) info.img = page.img; }
     const text = (page && page.text) || (info && info.text);
     if (text) {
-      fMsg.textContent = 'Reading the size with AI…';
+      stage = 'Reading the size with AI'; tick();
       try { take(await aiRead(url, getKey(), text)); } catch (e) { trace.push(`AI: ${clean(e.message)}`); reach = !!e.reach; }
     }
     if (!reach && !(info && info.from === 'page')) {       // the relay couldn't get the page, or it held no size: let AI open it
-      fMsg.textContent = 'Asking AI to open the page itself…';
+      stage = 'AI is opening the page itself (up to a minute)'; tick();
       try { take(await aiRead(url, getKey(), '')); } catch (e) { trace.push(`AI web: ${clean(e.message)}`); reach = !!e.reach; }
     }
   }
-  fImport.disabled = false;
+  clearInterval(timer); fImport.disabled = false; fImport.classList.remove('busy');
   if (info && !info.name && !info.w && !info.img) info = null;
   const why = trace.length ? ` (${trace.join(' · ')})` : '';
   if (info) {
     if (info.name) fName.value = info.name;
     if (info.w) { fW.value = cm(info.w); fD.value = cm(info.d); fH.value = cm(info.h); }
     if (info.color) fC.value = info.color;
-    form.img = info.img || ''; form.colorName = info.colorName || ''; form.design = info.design || ''; form.bays = info.bays || 0; form.tiers = info.tiers || [];
+    form.img = info.img || ''; form.colorName = info.colorName || ''; form.design = info.design || ''; form.bays = info.bays || 0; form.tiers = info.tiers || []; form.kind = info.kind || ''; form.top = info.top || '';
+    for (const el of [fName, fW, fD, fH]) { el.classList.remove('got'); void el.offsetWidth; el.classList.add('got'); }   // show what changed (and make iOS repaint)
+    if (fsheet.hidden) toast(info.w ? `Read ${info.name || 'the product'}: ${cm(info.w)} × ${cm(info.d)} × ${cm(info.h)} cm. Open Furniture to add it.` : 'Import finished. Open Furniture to check it.');
     fImgNote.textContent = info.img ? 'Photo found on the page' : IMG_NOTE; showPrev(form.img);
     fMsg.textContent = !info.w ? `Found the product but not its size${why}. Enter W, D and H.`
       : info.from === 'shop' ? `Size taken from the product title (may be the inner size)${getKey() ? why : ''}. Check it, then add it.` : 'Size read from the product page. Check it, then add it.';
@@ -1234,7 +1304,7 @@ $('#fAdd').addEventListener('click', () => {
   if (!(w >= .05 && d >= .05 && h >= .02 && w <= 8 && d <= 8 && h <= 2.3)) { fMsg.textContent = 'Enter W, D and H in centimetres.'; return; }
   const p = spawnPoint();
   const f = { id: Date.now().toString(36), name: fName.value.trim() || 'Furniture', url: form.url || '', w, d, h, color: fC.value, colorName: form.colorName || '', img: form.img || '',
-    design: form.design || '', bays: form.bays || 0, tiers: form.tiers || [], placed: true, x: p.x, z: p.z, rot: mode === 'walk' ? facingRot() : 0 };
+    design: form.design || '', bays: form.bays || 0, tiers: form.tiers || [], kind: form.kind || '', top: form.top || '', placed: true, x: p.x, z: p.z, rot: mode === 'walk' ? facingRot() : 0 };
   settle(f); FURN.push(f); buildFurn(); saveFurn(); select(f); closeSheets();
   form = {}; fUrl.value = fName.value = fW.value = fD.value = fH.value = ''; fMsg.textContent = ''; fImgNote.textContent = IMG_NOTE; showPrev('');
 });
@@ -1389,16 +1459,17 @@ function buildPrompt(s) {
   const boxes = s.boxes.map((b, i) => {
     const f = b.f, tiers = (f.tiers || []).filter(t => t > 0), bays = f.bays > 1 ? f.bays : 0, legs = tiers.length && tiers.reduce((a, t) => a + t, 0) <= cm(f.h) - 1;
     const build = [bays && `${bays} bays wide`, tiers.length > 1 && `${tiers.length} tiers high (${tiers.map(t => `${t} cm`).join(' + ')}, bottom first)`].filter(Boolean).join(' and ');
-    return `- Box ${i + 1}: ${cm(f.w)} × ${cm(f.d)} × ${cm(f.h)} cm (width × depth × height), spanning ${b.x0}–${b.x1}% from the left and ${b.y0}–${b.y1}% from the top of IMAGE 1; its front ${b.facing}. `
-      + `It is ${f.name}${f.colorName ? ` in ${f.colorName}` : ''}${build ? `, ${build}; the dark lines on the box mark where its bays and tiers meet${legs ? ' and the dark band along the bottom is the gap under it' : ''}` : ''}.`
+    const kind = kindOf(f), stand = kind === 'box' ? 'a solid box' : `a plain stand-in ${kind}${kind === 'table' ? ` (${topOf(f) === 'rect' ? 'rectangular' : topOf(f)} top on four legs)` : ''}`;
+    return `- Piece ${i + 1}, shown as ${stand}: ${cm(f.w)} × ${cm(f.d)} × ${cm(f.h)} cm (width × depth × height), spanning ${b.x0}–${b.x1}% from the left and ${b.y0}–${b.y1}% from the top of IMAGE 1; its front ${b.facing}. `
+      + `It is ${f.name}${f.colorName ? ` in ${f.colorName}` : ''}${build && kind === 'box' ? `, ${build}; the dark lines on the box mark where its bays and tiers meet${legs ? ' and the dark band along the bottom is the gap under it' : ''}` : ''}.`
       + `${f.design ? ` ${f.design}` : ''}${b.ref ? ` IMAGE ${b.ref} is its product photo.` : ''}`;
   });
   return [
     'You are an interior photographer and stylist.',
     'IMAGE 1 is a plain 3D layout render of a real apartment, taken from the exact camera position, height and lens of the photo I want. It shows the true walls, ceiling, window and door openings, and floor.',
-    boxes.length ? `Solid-colour placeholder boxes stand where furniture goes:\n${boxes.join('\n')}` : 'There is no furniture yet.',
+    boxes.length ? `Plain solid-colour stand-ins, at the real size and in roughly the real shape, show where each piece of furniture stands:\n${boxes.join('\n')}` : 'There is no furniture yet.',
     'Make one photorealistic interior photograph from exactly the same viewpoint and framing. Keep the architecture identical to IMAGE 1: the same walls, corners, window and door openings, ceiling and floor lines. Do not add, move or remove walls, windows or doors.',
-    boxes.length ? 'Replace each placeholder box with its real product at the same position, size and orientation. Copy each product exactly from its product photo: the same number of bays and tiers, the same doors, drawers, open compartments and panels in the same places, the same hardware, frame, feet, proportions, colour and materials. Do not simplify it, drop a tier, add parts, or swap in a similar model. Keep the product fully visible.' : '',
+    boxes.length ? 'The furniture layout is fixed. Replace each stand-in with its real product exactly where the stand-in is: the same spot on the floor, the same outline and size in the frame, the same orientation, with its legs or base touching the floor where the stand-in does. Do not move, resize, turn, add or remove any furniture. Copy each product exactly from its product photo: the same number of bays and tiers, the same doors, drawers, open compartments and panels in the same places, the same hardware, frame, feet, proportions, colour and materials. Do not simplify it, drop a tier, add parts, or swap in a similar model. Keep the product fully visible.' : '',
     `Mood and styling: ${st}. Keep added decor sparse and secondary to the furniture.`,
     'Light oak floor and white walls. Natural daylight through the windows with soft, realistic shadows and reflections, straight verticals, true-to-life colours, editorial interior-magazine quality. No people, no text, no watermark.',
   ].filter(Boolean).join('\n\n');
@@ -1413,7 +1484,7 @@ pGen.addEventListener('click', async () => {
     const m = MODELS.find(x => x[1] === pcfg.model) || MODELS[0];
     const images = [{ image_url: shot.url }];              // image 1 = layout render, then one photo per box with a ref
     for (const b of shot.boxes) if (b.ref) images.push({ image_url: await imageInput(b.f.img) });
-    const j = await openai('/v1/images/edits', key, { model: m[1], prompt: buildPrompt(shot), images, size: shot.ar === '3:4' ? '1152x1536' : '1536x1152', quality: m[2], output_format: 'jpeg', n: 1 }, 300000);
+    const j = await openai('/v1/images/edits', key, { model: m[1], prompt: buildPrompt(shot), images, size: shot.ar === '3:4' ? '1152x1536' : '1536x1152', quality: m[2], complexity: 'low', output_format: 'jpeg', n: 1 }, 300000);   // low complexity: follow the given layout instead of re-planning it
     const d = j.data && j.data[0];
     if (!d || !(d.b64_json || d.url)) throw new Error('no image came back');
     shot.result = d.b64_json ? `data:image/jpeg;base64,${d.b64_json}` : d.url;
