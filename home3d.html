@@ -137,7 +137,7 @@ body.walk #selbar{top:calc(max(14px,env(safe-area-inset-top)) + 96px)}
 <div id="labels"></div>
 <svg id="msvg" aria-hidden="true"></svg>
 <div id="mlabels"><div id="mpend" class="mp" hidden></div></div>
-<header class="top"><h1>Home 3D <span id="ver">v2.3</span></h1><p id="hint">Drag to rotate · pinch to zoom · tap a door</p></header>
+<header class="top"><h1>Home 3D <span id="ver">v2.4</span></h1><p id="hint">Drag to rotate · pinch to zoom · tap a door</p></header>
 <div id="hud" hidden></div>
 <div id="joy" hidden><div id="knob"></div></div>
 <nav class="dock" aria-label="View controls">
@@ -185,6 +185,7 @@ body.walk #selbar{top:calc(max(14px,env(safe-area-inset-top)) + 96px)}
   <div id="pRefs" class="refs" hidden></div>
   <p class="lbl">Mood</p><div id="pStyles" class="chips"></div>
   <p class="lbl">Model</p><div id="pModels" class="chips"></div>
+  <p class="lbl">Placement</p><div id="pPlace" class="chips"></div>
   <p id="pMsg" class="note"></p>
   <div id="aiSetup" class="card" hidden>
     <input id="sKey" type="password" placeholder="OpenAI API key" autocomplete="off">
@@ -1746,6 +1747,14 @@ function layoutVf() { const fr = frameRect(); Object.assign(vfEl.style, { left: 
 function camLabels() { cLens.textContent = `${camCfg.lens}mm`; cHt.textContent = `${camCfg.ht.toFixed(1)} m`; }
 cLens.addEventListener('click', () => { camCfg.lens = LENSES[(LENSES.indexOf(camCfg.lens) + 1) % LENSES.length]; store('home3d.cam', camCfg); camLabels(); resize(); });
 cHt.addEventListener('click', () => { camCfg.ht = HEIGHTS[(HEIGHTS.indexOf(camCfg.ht) + 1) % HEIGHTS.length]; store('home3d.cam', camCfg); camLabels(); });
+function hull2(P) {                                       // convex hull (monotone chain) of 2D points
+  const p = P.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (p.length < 3) return p;
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]), lo = [], up = [];
+  for (const q of p) { while (lo.length > 1 && cross(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (const q of p.reverse()) { while (up.length > 1 && cross(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+  return lo.slice(0, -1).concat(up.slice(0, -1));
+}
 function framedFurn() {                                    // where each box sits in the photo, for the prompt
   const out = [], v = new THREE.Vector3(), fwd = new THREE.Vector3();
   camera.getWorldDirection(fwd);
@@ -1755,12 +1764,13 @@ function framedFurn() {                                    // where each box sit
   for (const f of placedFurn()) {
     const r = fRect(f), y = floorAt(f.x, f.z);
     let x0 = 2, x1 = -1, y0 = 2, y1 = -1, any = false;
+    const pts = [];
     for (const cx of [r.x0, r.x1]) for (const cz of [r.z0, r.z1]) for (const cy of [y, y + f.h]) {
       v.set(cx, cy, cz).applyMatrix4(camera.matrixWorldInverse);
       if (v.z > -camera.near) continue;
       any = true; v.applyMatrix4(camera.projectionMatrix);
       const sx = (v.x + 1) / 2, sy = (1 - v.y) / 2;
-      x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
+      x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy); pts.push([sx, sy]);
     }
     if (!any || x1 < .02 || x0 > .98 || y1 < .02 || y0 > .98) continue;
     const front = new THREE.Vector3(Math.sin(f.rot * Math.PI / 2), 0, Math.cos(f.rot * Math.PI / 2));
@@ -1768,7 +1778,7 @@ function framedFurn() {                                    // where each box sit
     const facing = dot > .6 ? 'faces the camera' : dot < -.6 ? 'faces away from the camera' : side > 0 ? 'faces towards the right of the frame' : 'faces towards the left of the frame';
     const pc = n => Math.round(Math.min(1, Math.max(0, n)) * 100);
     if (f.img && !refs.has(f.img)) { if (ref > 15) continue; refs.set(f.img, ref++); }
-    out.push({ f, x0: pc(x0), x1: pc(x1), y0: pc(y0), y1: pc(y1), facing, ref: f.img ? refs.get(f.img) : 0 });
+    out.push({ f, x0: pc(x0), x1: pc(x1), y0: pc(y0), y1: pc(y1), facing, ref: f.img ? refs.get(f.img) : 0, hull: hull2(pts) });
     if (out.length === 14) break;
   }
   return out;
@@ -1801,7 +1811,7 @@ const STYLES = [
   ['Gallery', 'gallery-like calm: crisp white, one large abstract artwork, sculptural objects, bright diffuse daylight'],
 ];
 const MODELS = [['GPT Image 2.6', 'gpt-image-2.6-sunburst', 'high'], ['2.6 Flare', 'gpt-image-2.6-flare', 'high']];   // Sunburst keeps fine detail; Flare is faster
-const pcfg = Object.assign({ style: STYLES[0][0], model: MODELS[0][1] }, load('home3d.photo', {}));
+const pcfg = Object.assign({ style: STYLES[0][0], model: MODELS[0][1], place: 'exact' }, load('home3d.photo', {}));
 if (!MODELS.some(m => m[1] === pcfg.model)) pcfg.model = MODELS[0][1];
 const pImg = $('#pImg'), pInfo = $('#pInfo'), pMsg = $('#pMsg'), pGen = $('#pGen'), pFlip = $('#pFlip'), pSave = $('#pSave');
 const BLOCKED = 'AI photos run on the hosted copy of this page. Pages inside claude.ai can’t reach OpenAI.', HOSTED = 'https://greathahn.github.io/virtual/home3d.html';
@@ -1835,6 +1845,7 @@ function chipRow(el, items, cur, onPick) {
 function renderChips() {
   chipRow($('#pStyles'), STYLES.map(s => [s[0], s[0]]), pcfg.style, v => { pcfg.style = v; store('home3d.photo', pcfg); renderChips(); });
   chipRow($('#pModels'), MODELS.map(m => [m[0], m[1]]), pcfg.model, v => { pcfg.model = v; store('home3d.photo', pcfg); renderChips(); });
+  chipRow($('#pPlace'), [['Exact · 2 steps', 'exact'], ['Quick · 1 step', 'quick']], pcfg.place, v => { pcfg.place = v; store('home3d.photo', pcfg); renderChips(); });
   if (!inClaude()) {
     const k = document.createElement('button'); k.className = 'chip ghost'; k.textContent = 'Setup';
     k.addEventListener('click', () => { if (aiSetup.hidden || setupMsg !== pMsg) showSetup(pMsg); else aiSetup.hidden = true; }); $('#pModels').append(k);
@@ -1900,29 +1911,90 @@ function buildPrompt(s) {
     'Light oak floor and white walls. Natural daylight through the windows with soft, realistic shadows and reflections, straight verticals, true-to-life colours, editorial interior-magazine quality. No people, no text, no watermark.',
   ].filter(Boolean).join('\n\n');
 }
+function pieceLine(b) {                                    // what a piece is, for step 2
+  const f = b.f, tiers = (f.tiers || []).filter(t => t > 0), bays = f.bays > 1 ? f.bays : 0;
+  const build = [bays && `${bays} bays wide`, tiers.length > 1 && `${tiers.length} tiers high (${tiers.map(t => `${t} cm`).join(' + ')}, bottom first)`].filter(Boolean).join(' and ');
+  return `${f.name}${f.colorName ? ` in ${f.colorName}` : ''}, ${cm(f.w)} × ${cm(f.d)} × ${cm(f.h)} cm${build ? `, ${build}` : ''}.${f.design ? ` ${f.design}` : ''}`;
+}
+function roomPrompt(s) {                                   // step 1: the room as a photograph, every stand-in left where it is
+  const st = (STYLES.find(x => x[0] === pcfg.style) || STYLES[0])[1];
+  return [
+    'You are an interior photographer.',
+    'IMAGE 1 is a plain 3D layout render of a real apartment, taken from the exact camera position, height and lens of the photo I want. It shows the true walls, ceiling, window and door openings, and floor.',
+    'The plain solid-colour stand-ins (boxes and simple shapes) mark where furniture will go; they are replaced in a later step. Keep every stand-in exactly as it is: the same position, size, shape and colour, as plain matte objects. Do not turn them into real furniture, and put nothing in front of them or on them.',
+    'Make one photorealistic interior photograph from exactly the same viewpoint and framing. Keep the architecture identical to IMAGE 1: the same walls, corners, window and door openings, ceiling and floor lines. Do not add, move or remove walls, windows or doors.',
+    `Mood and light: ${st}. Add no other furniture; at most a few small accents on the walls or by the windows, away from the stand-ins.`,
+    'Light oak floor and white walls. Natural daylight through the windows with soft, realistic shadows and reflections, straight verticals, true-to-life colours, editorial interior-magazine quality. No people, no text, no watermark.',
+  ].join('\n\n');
+}
+function placePrompt(s) {                                  // step 2: swap each outlined stand-in for its product
+  const lines = s.boxes.map((b, i) => `${i + 1}: ${pieceLine(b)} Its front ${b.facing}.${b.ref ? ` Copy it from image ${b.ref}.` : ''}`);
+  return [
+    'Image 1 is a finished interior photograph. The markup on image 1 draws a red outline, with a number, round each plain stand-in that must become a real piece of furniture:',
+    lines.join('\n'),
+    'Replace the stand-in inside each red outline with its real product, filling exactly that outline: the same position, size and orientation, standing on the floor along the bottom of the outline. Copy each product exactly from its product photo: shape, proportions, number of doors, drawers, tiers and legs, hardware, colour and materials. Do not simplify it or swap in a similar model.',
+    'Change nothing outside the outlines, apart from natural contact shadows and reflections on the floor. Do not move or resize anything else. Remove every red outline and number from the finished photo.',
+  ].join('\n\n');
+}
+function markupFor(s, W, Hh) {                             // a clear sheet the size of image 1: a red, numbered outline round each stand-in
+  const c = document.createElement('canvas'); c.width = W; c.height = Hh;
+  const g = c.getContext('2d'), lw = Math.max(3, Math.round(W / 260)), r = Math.round(W / 42);
+  g.lineJoin = 'round'; g.lineWidth = lw; g.strokeStyle = g.fillStyle = '#ff1a1a';
+  g.font = `700 ${Math.round(r * 1.2)}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const tags = [];
+  s.boxes.forEach((b, i) => {
+    const P = (b.hull || []).map(([x, y]) => [x * W, y * Hh]);
+    if (P.length < 3) return;
+    g.beginPath(); P.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.stroke();
+    const top = P.reduce((a, q) => (q[1] < a[1] ? q : a)), xs = P.map(q => q[0]);
+    const spots = [[top[0], top[1] - r - lw], [Math.min(...xs) + r, top[1] - r - lw], [Math.max(...xs) - r, top[1] - r - lw]];
+    for (let k = 1; k < 6; k++) spots.push([top[0], top[1] - r - lw - k * 2.2 * r]);
+    const free = ([x, y]) => tags.every(([u, v]) => Math.hypot(u - x, v - y) > 2.1 * r);   // numbers never sit on each other
+    const [tx, ty] = (spots.find(free) || spots[0]).map((v, k) => clamp(v, r, (k ? Hh : W) - r));
+    tags.push([tx, ty]);
+    if (Math.hypot(tx - top[0], ty - top[1]) > 1.8 * r) { g.lineWidth = Math.max(2, lw * .6); g.beginPath(); g.moveTo(tx, ty); g.lineTo(top[0], top[1]); g.stroke(); g.lineWidth = lw; }   // a pushed-away number points at its outline
+    g.fillStyle = '#ff1a1a'; g.beginPath(); g.arc(tx, ty, r, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#fff'; g.fillText(String(i + 1), tx, ty + 1);
+  });
+  return c.toDataURL('image/png');
+}
+const imgSize = src => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok([im.naturalWidth, im.naturalHeight]); im.onerror = () => no(new Error('couldn’t read the room photo')); im.src = src; });
 pGen.addEventListener('click', async () => {
   if (!shot || busy) return;
   if (inClaude()) { noteWithLink(pMsg, BLOCKED); return; }
   const key = getKey();
   if (!key) { showSetup(pMsg, 'Add your OpenAI API key (platform.openai.com › API keys) and relay URL.'); sKey.focus(); return; }
-  busy = true; pGen.disabled = true; aiSetup.hidden = true; pMsg.textContent = 'Composing your photo… usually under a minute.';
+  busy = true; pGen.disabled = true; pGen.classList.add('busy'); aiSetup.hidden = true;
+  let stage = 'Composing your photo';
+  const t0 = Date.now(), tick = () => { pMsg.textContent = `${stage}… ${Math.round((Date.now() - t0) / 1000)}s`; }, timer = setInterval(tick, 1000); tick();
+  const show = src => { shot.result = src; shot.showing = 'result'; pImg.src = src; pFlip.hidden = pSave.hidden = false; pFlip.textContent = 'Layout'; pGen.textContent = 'Try again'; };
   try {
-    const m = MODELS.find(x => x[1] === pcfg.model) || MODELS[0];
-    const images = [{ image_url: shot.url }];              // image 1 = layout render, then one photo per box with a ref
-    const sent = new Set();
-    for (const b of shot.boxes) if (b.ref && !sent.has(b.ref)) { sent.add(b.ref); images.push({ image_url: await imageInput(b.f.img) }); }
-    const j = await openai('/v1/images/edits', key, { model: m[1], prompt: buildPrompt(shot), images, size: shot.ar === '3:4' ? '1152x1536' : '1536x1152', quality: m[2], complexity: 'low', output_format: 'jpeg', n: 1 }, 300000);   // low complexity: follow the given layout instead of re-planning it
-    const d = j.data && j.data[0];
-    if (!d || !(d.b64_json || d.url)) throw new Error('no image came back');
-    shot.result = d.b64_json ? `data:image/jpeg;base64,${d.b64_json}` : d.url;
-    shot.showing = 'result'; pImg.src = shot.result;
-    pFlip.hidden = pSave.hidden = false; pFlip.textContent = 'Layout'; pGen.textContent = 'Try again';
+    const m = MODELS.find(x => x[1] === pcfg.model) || MODELS[0], size = shot.ar === '3:4' ? '1152x1536' : '1536x1152';
+    const edit = async (prompt, images, extra = {}) => {   // complexity low: follow the given layout instead of re-planning it
+      const j = await openai('/v1/images/edits', key, { model: m[1], prompt, images, size, quality: m[2], complexity: 'low', output_format: 'jpeg', n: 1, ...extra }, 300000);
+      const d = j.data && j.data[0];
+      if (!d || !(d.b64_json || d.url)) throw new Error('no image came back');
+      return d.b64_json ? `data:image/jpeg;base64,${d.b64_json}` : d.url;
+    };
+    const refs = [], sent = new Set();                     // one photo per product, in IMAGE-number order
+    for (const b of shot.boxes) if (b.ref && !sent.has(b.ref)) { sent.add(b.ref); refs.push({ image_url: await imageInput(b.f.img) }); }
+    const exact = pcfg.place !== 'quick' && shot.boxes.some(b => b.hull && b.hull.length > 2);
+    if (!exact) show(await edit(buildPrompt(shot), [{ image_url: shot.url }, ...refs]));
+    else {                                                 // 1: the room, stand-ins untouched · 2: each outlined stand-in becomes its product
+      stage = 'Step 1 of 2: photographing the room'; tick();
+      const room = await edit(roomPrompt(shot), [{ image_url: shot.url }]);
+      shot.room = room; pImg.src = room;
+      stage = 'Step 2 of 2: putting the furniture in place'; tick();
+      const [W, Hh] = await imgSize(room);
+      try { show(await edit(placePrompt(shot), [{ image_url: room }, ...refs], { markup: { image_url: markupFor(shot, W, Hh) } })); }
+      catch (e2) { show(room); throw new Error(`the room came out, but placing the furniture failed (${clean(e2.message)})`); }
+    }
     pMsg.textContent = 'Done. Save it, or tap Try again for another take.';
   } catch (e) {
     pMsg.textContent = `Couldn’t make the photo: ${e.message}.`.replace(/\.\.$/, '.');
     if (e.reach) showSetup(pMsg);
   }
-  finally { busy = false; pGen.disabled = false; }
+  finally { clearInterval(timer); busy = false; pGen.disabled = false; pGen.classList.remove('busy'); }
 });
 buildFurn(); camLabels();
 
@@ -1942,7 +2014,7 @@ renderer.setAnimationLoop(() => {
   renderer.render(scene, camera);
   if (loadEl) { loadEl.remove(); loadEl = null; }
 });
-window.__home = { setEdit, ARCH, buildStructure, editGroup, setMode, toggleDoor: () => toggleDoor(balconyDoor), walk, camera, controls, applyCut, setMeasure, MEAS, furn: () => FURN, select, buildPrompt, shot: () => shot, parseDims };
+window.__home = { markupFor, roomPrompt, placePrompt, setEdit, ARCH, buildStructure, editGroup, setMode, toggleDoor: () => toggleDoor(balconyDoor), walk, camera, controls, applyCut, setMeasure, MEAS, furn: () => FURN, select, buildPrompt, shot: () => shot, parseDims };
 }
 </script>
 </body>
